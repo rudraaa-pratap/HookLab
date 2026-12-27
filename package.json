@@ -1,0 +1,36 @@
+{
+  "name": "hooklab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open-source, self-hostable webhook debugging, inspection, replay, and delivery platform",
+  "packageManager": "pnpm@10.6.3",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md,yml,yaml}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,md,yml,yaml}\"",
+    "db:generate": "pnpm --filter @hooklab/database db:generate",
+    "db:migrate": "pnpm --filter @hooklab/database db:migrate",
+    "db:seed": "pnpm --filter @hooklab/database db:seed"
+  },
+  "devDependencies": {
+    "eslint": "^9.24.0",
+    "prettier": "^3.5.3",
+    "turbo": "^2.5.0",
+    "typescript": "^5.8.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@tailwindcss/oxide",
+      "esbuild",
+      "sharp"
+    ]
+  }
+}

@@ -1,0 +1,76 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hooklab}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hooklab}
+      POSTGRES_DB: ${POSTGRES_DB:-hooklab}
+    ports:
+      - '5432:5432'
+    volumes:
+      - hooklab_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-hooklab} -d ${POSTGRES_DB:-hooklab}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      API_PORT: ${API_PORT:-4000}
+      API_HOST: 0.0.0.0
+      DATABASE_URL: postgresql://${POSTGRES_USER:-hooklab}:${POSTGRES_PASSWORD:-hooklab}@db:5432/${POSTGRES_DB:-hooklab}
+      AUTH_SECRET: ${AUTH_SECRET:-replace-with-a-long-random-secret-at-least-32-chars}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:3000}
+      API_BASE_URL: ${API_BASE_URL:-http://localhost:4000}
+      EVENT_BODY_MAX_BYTES: ${EVENT_BODY_MAX_BYTES:-1048576}
+      EVENT_RETENTION_DAYS: ${EVENT_RETENTION_DAYS:-7}
+      REPLAY_POLICY_MODE: ${REPLAY_POLICY_MODE:-local}
+      REPLAY_ALLOWLIST_HOSTS: ${REPLAY_ALLOWLIST_HOSTS:-}
+      ALLOW_SIGNUP: ${ALLOW_SIGNUP:-true}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - '${API_PORT:-4000}:4000'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4000/ready').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+      args:
+        API_INTERNAL_URL: http://api:4000
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      API_INTERNAL_URL: http://api:4000
+      NEXT_PUBLIC_APP_NAME: HookLab
+    ports:
+      - '${WEB_PORT:-3000}:3000'
+
+volumes:
+  hooklab_pgdata:

@@ -1,0 +1,82 @@
+import cookie from '@fastify/cookie';
+import helmet from '@fastify/helmet';
+import swagger from '@fastify/swagger';
+import { createDatabase, type DatabaseClient } from '@hooklab/database';
+import type { ApiEnv } from '@hooklab/shared';
+import Fastify, { type FastifyInstance } from 'fastify';
+import {
+  jsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+  type ZodTypeProvider,
+} from 'fastify-type-provider-zod';
+import { healthRoutes } from './routes/health.js';
+
+export interface BuildAppOptions {
+  env: ApiEnv;
+  dbClient?: DatabaseClient;
+}
+
+export async function buildApp({ env, dbClient }: BuildAppOptions): Promise<FastifyInstance> {
+  const ownedDbClient = dbClient ?? createDatabase(env.DATABASE_URL);
+  const ownsDb = !dbClient;
+
+  const app = Fastify({
+    logger:
+      env.NODE_ENV === 'test'
+        ? false
+        : {
+            level: env.LOG_LEVEL,
+            redact: {
+              paths: [
+                'req.headers.authorization',
+                'req.headers.cookie',
+                'req.headers["set-cookie"]',
+                'req.headers["x-api-key"]',
+                '*.password',
+                '*.passwordHash',
+                '*.token',
+                '*.tokenEncrypted',
+              ],
+              censor: '[REDACTED]',
+            },
+          },
+    trustProxy: true,
+  }).withTypeProvider<ZodTypeProvider>();
+
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+
+  await app.register(helmet, {
+    contentSecurityPolicy: false,
+  });
+
+  await app.register(cookie, {
+    secret: env.AUTH_SECRET,
+  });
+
+  await app.register(swagger, {
+    openapi: {
+      info: {
+        title: 'HookLab API',
+        description: 'Open-source webhook debugging, inspection, replay, and delivery API',
+        version: '0.1.0',
+      },
+    },
+    transform: jsonSchemaTransform,
+  });
+
+  app.get('/api/v1/openapi.json', { schema: { hide: true } }, async () => {
+    return app.swagger();
+  });
+
+  await app.register(healthRoutes, { db: ownedDbClient.db });
+
+  if (ownsDb) {
+    app.addHook('onClose', async () => {
+      await ownedDbClient.close();
+    });
+  }
+
+  return app;
+}
