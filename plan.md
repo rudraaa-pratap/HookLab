@@ -201,6 +201,12 @@ Before writing code, these design decisions resolve contradictions and subtle en
 - Rotating an endpoint token immediately causes the old URL to return `404` and the new URL to capture events.
 - Live browser test: Opening `/events` and sending a `curl` webhook displays the new row within ~1 second without manual page refresh.
 
+#### Phase 2 Part-Wise Execution Status
+- [x] **Part 2.1 — Database Notification Helpers, Auth, CSRF & Projects API (Backend):** `packages/database` (`createPgClient`, Drizzle operators), `scrypt` password hashing, HTTP-only session auth (`/register`, `/login`, `/logout`, `/me`), `Origin`/`Referer` CSRF protection, `/api/v1/projects` (`GET`, `POST`, `PATCH`, `/overview`), and unit/integration tests.
+- [ ] **Part 2.2 — Capture Endpoints API, EventBus (`LISTEN/NOTIFY`), Event Query & SSE Stream (Backend):** `/api/v1/projects/:projectId/endpoints` (`GET`, `POST`), `/api/v1/endpoints/:endpointId/{rotate,revoke}`, `EventBus` service, keyset-paginated events query/detail/delete, `/events/stream` SSE, and integration tests.
+- [ ] **Part 2.3 — Web Auth Shell, Overview, Endpoints & Settings UI (Frontend):** `(auth)` (`/login`, `/register`) & `(dashboard)` layout split, SSR session checks, `/overview`, `/endpoints`, and `/settings`.
+- [ ] **Part 2.4 — Live Event Inbox, SSE Hook & Two-Column Event Inspector UI + Full Phase 2 Gate:** `useEventStream`, `/events` live inbox (search/filters/sort/keyset/shortcuts), `/events/[eventId]` two-column inspector, and end-to-end Phase 2 verification.
+
 ---
 
 ### Phase 3 — Manual Replay Workbench & SSRF Protection (MVP Complete)

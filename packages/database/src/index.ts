@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { Pool, type PoolConfig } from 'pg';
+import { Client, Pool, type PoolConfig } from 'pg';
 import * as schema from './schema/index.js';
 
 export type Database = NodePgDatabase<typeof schema>;
@@ -31,6 +31,11 @@ export function createDatabase(connectionString: string, poolConfig?: PoolConfig
   };
 }
 
+/** Create a dedicated PostgreSQL client for persistent LISTEN/NOTIFY subscriptions. */
+export function createPgClient(connectionString: string): Client {
+  return new Client({ connectionString });
+}
+
 export async function checkDatabaseHealth(db: Database): Promise<boolean> {
   try {
     await db.execute(sql`SELECT 1`);
@@ -41,4 +46,20 @@ export async function checkDatabaseHealth(db: Database): Promise<boolean> {
 }
 
 export * from './schema/index.js';
-export { and, desc, eq, sql } from 'drizzle-orm';
+export {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';

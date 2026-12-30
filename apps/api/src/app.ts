@@ -10,8 +10,10 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
+import { authRoutes } from './routes/auth.js';
 import { healthRoutes } from './routes/health.js';
 import { ingestRoutes } from './routes/ingest.js';
+import { projectRoutes } from './routes/projects.js';
 
 export interface BuildAppOptions {
   env: ApiEnv;
@@ -88,6 +90,8 @@ export async function buildApp({ env, dbClient }: BuildAppOptions): Promise<Fast
   });
 
   await app.register(healthRoutes, { db: ownedDbClient.db });
+  await app.register(authRoutes, { db: ownedDbClient.db, env });
+  await app.register(projectRoutes, { db: ownedDbClient.db, env });
   await app.register(ingestRoutes, { db: ownedDbClient.db, env });
 
   if (ownsDb) {
