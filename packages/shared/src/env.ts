@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   DEFAULT_EVENT_BODY_MAX_BYTES,
   DEFAULT_EVENT_RETENTION_DAYS,
+  DEFAULT_INGEST_RATE_LIMIT_MAX,
+  DEFAULT_INGEST_RATE_LIMIT_WINDOW_MS,
   REPLAY_POLICY_MODES,
 } from './constants.js';
 
@@ -32,6 +34,17 @@ export const apiEnvSchema = z
       .min(1)
       .max(365)
       .default(DEFAULT_EVENT_RETENTION_DAYS),
+    INGEST_RATE_LIMIT_MAX: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(DEFAULT_INGEST_RATE_LIMIT_MAX),
+    INGEST_RATE_LIMIT_WINDOW_MS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(DEFAULT_INGEST_RATE_LIMIT_WINDOW_MS),
+    CAPTURE_SOURCE_IP: booleanStringSchema,
     REPLAY_POLICY_MODE: z.enum(REPLAY_POLICY_MODES).optional(),
     REPLAY_ALLOWLIST_HOSTS: z
       .string()

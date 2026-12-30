@@ -11,10 +11,18 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 import { healthRoutes } from './routes/health.js';
+import { ingestRoutes } from './routes/ingest.js';
 
 export interface BuildAppOptions {
   env: ApiEnv;
   dbClient?: DatabaseClient;
+}
+
+function redactIngestTokenInUrl(url: string | undefined): string | undefined {
+  if (!url) {
+    return url;
+  }
+  return url.replace(/^(\/ingest\/)([^/?]+)/, '$1[REDACTED]');
 }
 
 export async function buildApp({ env, dbClient }: BuildAppOptions): Promise<FastifyInstance> {
@@ -27,6 +35,15 @@ export async function buildApp({ env, dbClient }: BuildAppOptions): Promise<Fast
         ? false
         : {
             level: env.LOG_LEVEL,
+            serializers: {
+              req(request) {
+                return {
+                  method: request.method,
+                  url: redactIngestTokenInUrl(request.url),
+                  remoteAddress: request.ip,
+                };
+              },
+            },
             redact: {
               paths: [
                 'req.headers.authorization',
@@ -71,6 +88,7 @@ export async function buildApp({ env, dbClient }: BuildAppOptions): Promise<Fast
   });
 
   await app.register(healthRoutes, { db: ownedDbClient.db });
+  await app.register(ingestRoutes, { db: ownedDbClient.db, env });
 
   if (ownsDb) {
     app.addHook('onClose', async () => {

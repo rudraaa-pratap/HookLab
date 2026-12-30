@@ -8,6 +8,13 @@
       "when": 1766854200000,
       "tag": "0000_init",
       "breakpoints": false
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798639457391,
+      "tag": "0001_brown_wildside",
+      "breakpoints": true
     }
   ]
 }

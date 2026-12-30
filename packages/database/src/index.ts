@@ -41,4 +41,4 @@ export async function checkDatabaseHealth(db: Database): Promise<boolean> {
 }
 
 export * from './schema/index.js';
-export { sql } from 'drizzle-orm';
+export { and, desc, eq, sql } from 'drizzle-orm';

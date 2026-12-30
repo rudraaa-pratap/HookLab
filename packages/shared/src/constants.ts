@@ -13,7 +13,12 @@ export type ReplayPolicyMode = (typeof REPLAY_POLICY_MODES)[number];
 export const DEFAULT_EVENT_BODY_MAX_BYTES = 1_048_576; // 1 MiB
 export const BODY_PREVIEW_MAX_BYTES = 4_096; // 4 KiB
 export const RESPONSE_PREVIEW_MAX_BYTES = 65_536; // 64 KiB
+export const EVENT_DETECT_JSON_MAX_BYTES = 262_144; // 256 KiB
 export const DEFAULT_EVENT_RETENTION_DAYS = 7;
+
+export const DEFAULT_INGEST_RATE_LIMIT_MAX = 120;
+export const DEFAULT_INGEST_RATE_LIMIT_WINDOW_MS = 60_000;
+export const NOTIFY_CHANNEL = 'hooklab_events';
 
 export const DEFAULT_REPLAY_TIMEOUT_MS = 10_000;
 export const MAX_REPLAY_TIMEOUT_MS = 30_000;
