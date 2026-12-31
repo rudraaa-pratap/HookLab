@@ -11,13 +11,17 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 import { authRoutes } from './routes/auth.js';
+import { endpointRoutes } from './routes/endpoints.js';
+import { eventRoutes } from './routes/events.js';
 import { healthRoutes } from './routes/health.js';
 import { ingestRoutes } from './routes/ingest.js';
 import { projectRoutes } from './routes/projects.js';
+import { EventBus } from './services/event-bus.js';
 
 export interface BuildAppOptions {
   env: ApiEnv;
   dbClient?: DatabaseClient;
+  eventBus?: EventBus;
 }
 
 function redactIngestTokenInUrl(url: string | undefined): string | undefined {
@@ -27,7 +31,7 @@ function redactIngestTokenInUrl(url: string | undefined): string | undefined {
   return url.replace(/^(\/ingest\/)([^/?]+)/, '$1[REDACTED]');
 }
 
-export async function buildApp({ env, dbClient }: BuildAppOptions): Promise<FastifyInstance> {
+export async function buildApp({ env, dbClient, eventBus }: BuildAppOptions): Promise<FastifyInstance> {
   const ownedDbClient = dbClient ?? createDatabase(env.DATABASE_URL);
   const ownsDb = !dbClient;
 
@@ -89,16 +93,29 @@ export async function buildApp({ env, dbClient }: BuildAppOptions): Promise<Fast
     return app.swagger();
   });
 
+  const ownedEventBus =
+    eventBus ??
+    new EventBus({
+      connectionString: env.DATABASE_URL,
+      logger: app.log,
+    });
+  const ownsEventBus = !eventBus;
+
   await app.register(healthRoutes, { db: ownedDbClient.db });
   await app.register(authRoutes, { db: ownedDbClient.db, env });
   await app.register(projectRoutes, { db: ownedDbClient.db, env });
+  await app.register(endpointRoutes, { db: ownedDbClient.db, env });
+  await app.register(eventRoutes, { db: ownedDbClient.db, env, eventBus: ownedEventBus });
   await app.register(ingestRoutes, { db: ownedDbClient.db, env });
 
-  if (ownsDb) {
-    app.addHook('onClose', async () => {
+  app.addHook('onClose', async () => {
+    if (ownsEventBus) {
+      await ownedEventBus.close();
+    }
+    if (ownsDb) {
       await ownedDbClient.close();
-    });
-  }
+    }
+  });
 
   return app;
 }

@@ -35,3 +35,24 @@ export function getHeaderFirstValue(headers: StoredHeaders, name: string): strin
   }
   return null;
 }
+
+/** Mask sensitive header values in-place copy while preserving single vs multi-value shape. */
+export function maskSensitiveHeaders(
+  headers: StoredHeaders,
+  redactedKeys: readonly string[] = [],
+): StoredHeaders {
+  const redactSet = new Set(REDACTED_KEY_SET);
+  for (const key of redactedKeys) {
+    redactSet.add(key.toLowerCase());
+  }
+
+  const masked: StoredHeaders = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (redactSet.has(key.toLowerCase())) {
+      masked[key] = Array.isArray(value) ? value.map(() => '[REDACTED]') : '[REDACTED]';
+    } else {
+      masked[key] = Array.isArray(value) ? [...value] : value;
+    }
+  }
+  return masked;
+}
