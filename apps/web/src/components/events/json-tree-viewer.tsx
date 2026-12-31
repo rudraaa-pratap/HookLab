@@ -189,6 +189,59 @@ export function JsonTreeViewer({ value, rawText }: JsonTreeViewerProps) {
 
   const lines = React.useMemo(() => formattedJson.split('\n'), [formattedJson]);
 
+  const highlightJsonLine = React.useCallback((line: string): React.ReactNode => {
+    const tokenRegex =
+      /("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|[{}[\],:])/g;
+    const nodes: React.ReactNode[] = [];
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    let keyIdx = 0;
+
+    while ((match = tokenRegex.exec(line)) !== null) {
+      if (match.index > lastIndex) {
+        nodes.push(line.slice(lastIndex, match.index));
+      }
+      const token = match[0];
+      const isKey = Boolean(match[2]);
+      let colorClass = 'text-[var(--json-punct)]';
+      if (isKey) {
+        const colonIdx = token.lastIndexOf(':');
+        const keyPart = token.slice(0, colonIdx);
+        const restPart = token.slice(colonIdx);
+        nodes.push(
+          <span key={keyIdx++} className="text-[var(--json-key)]">
+            {keyPart}
+          </span>,
+          <span key={keyIdx++} className="text-[var(--json-punct)]">
+            {restPart}
+          </span>,
+        );
+        lastIndex = tokenRegex.lastIndex;
+        continue;
+      } else if (token.startsWith('"')) {
+        colorClass = 'text-[var(--json-string)]';
+      } else if (token === 'true' || token === 'false') {
+        colorClass = 'text-[var(--json-boolean)]';
+      } else if (token === 'null') {
+        colorClass = 'text-[var(--json-null)]';
+      } else if (/^-?\d/.test(token)) {
+        colorClass = 'text-[var(--json-number)]';
+      }
+      nodes.push(
+        <span key={keyIdx++} className={colorClass}>
+          {token}
+        </span>,
+      );
+      lastIndex = tokenRegex.lastIndex;
+    }
+
+    if (lastIndex < line.length) {
+      nodes.push(line.slice(lastIndex));
+    }
+
+    return nodes.length > 0 ? nodes : line;
+  }, []);
+
   return (
     <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
       {/* Toolbar */}
@@ -251,6 +304,9 @@ export function JsonTreeViewer({ value, rawText }: JsonTreeViewerProps) {
               </Button>
             </>
           ) : null}
+          {rawText !== formattedJson ? (
+            <CopyButton value={rawText} label="Copy Raw" variant="ghost" />
+          ) : null}
           <CopyButton value={formattedJson} label="Copy JSON" />
         </div>
       </div>
@@ -273,7 +329,7 @@ export function JsonTreeViewer({ value, rawText }: JsonTreeViewerProps) {
                   {idx + 1}
                 </span>
                 <pre className="whitespace-pre-wrap break-all text-[var(--fg-secondary)]">
-                  {line}
+                  {highlightJsonLine(line)}
                 </pre>
               </div>
             ))}

@@ -14,7 +14,17 @@ interface EventsPageProps {
     method?: string;
     q?: string;
     sort?: string;
+    from?: string;
+    to?: string;
   }>;
+}
+
+function normalizeIsoParam(value: string | undefined): string {
+  if (!value) {
+    return '';
+  }
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
 }
 
 export default async function EventsPage({ searchParams }: EventsPageProps) {
@@ -46,6 +56,8 @@ export default async function EventsPage({ searchParams }: EventsPageProps) {
   const method = resolvedSearch.method ?? '';
   const q = resolvedSearch.q ?? '';
   const sort = resolvedSearch.sort === 'oldest' ? 'oldest' : 'newest';
+  const from = normalizeIsoParam(resolvedSearch.from);
+  const to = normalizeIsoParam(resolvedSearch.to);
 
   const query = new URLSearchParams();
   query.set('limit', '50');
@@ -58,6 +70,12 @@ export default async function EventsPage({ searchParams }: EventsPageProps) {
   }
   if (q) {
     query.set('q', q);
+  }
+  if (from) {
+    query.set('from', from);
+  }
+  if (to) {
+    query.set('to', to);
   }
 
   const [eventsPayload, endpointsPayload] = await Promise.all([
@@ -94,7 +112,7 @@ export default async function EventsPage({ searchParams }: EventsPageProps) {
         initialEventDetail?.id ?? (resolvedSearch.eventId ? requestedEventId : null)
       }
       initialEventDetail={initialEventDetail}
-      initialFilters={{ endpointId, method, q, sort }}
+      initialFilters={{ endpointId, method, q, sort, from, to }}
     />
   );
 }

@@ -88,6 +88,74 @@ export function tryParseJson(raw: string): { ok: true; value: unknown } | { ok: 
   }
 }
 
+function decodeBase64Bytes(base64: string, maxBytes: number): { bytes: Uint8Array; totalBytes: number } {
+  if (!base64) {
+    return { bytes: new Uint8Array(0), totalBytes: 0 };
+  }
+  if (typeof Buffer !== 'undefined') {
+    const buf = Buffer.from(base64, 'base64');
+    return {
+      bytes: buf.subarray(0, maxBytes),
+      totalBytes: buf.length,
+    };
+  }
+  const binary = atob(base64);
+  const limit = Math.min(binary.length, maxBytes);
+  const bytes = new Uint8Array(limit);
+  for (let i = 0; i < limit; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return { bytes, totalBytes: binary.length };
+}
+
+export function formatHexDump(
+  base64: string,
+  maxBytes = 8192,
+): { lines: string[]; truncated: boolean; shownBytes: number; totalBytes: number } {
+  try {
+    const { bytes, totalBytes } = decodeBase64Bytes(base64, maxBytes);
+    const lines: string[] = [];
+    for (let offset = 0; offset < bytes.length; offset += 16) {
+      const slice = bytes.subarray(offset, offset + 16);
+      const addr = offset.toString(16).padStart(8, '0');
+      const hexLeft: string[] = [];
+      const hexRight: string[] = [];
+      let ascii = '';
+
+      for (let i = 0; i < 16; i += 1) {
+        if (i < slice.length) {
+          const byte = slice[i]!;
+          const hex = byte.toString(16).padStart(2, '0');
+          if (i < 8) {
+            hexLeft.push(hex);
+          } else {
+            hexRight.push(hex);
+          }
+          ascii += byte >= 0x20 && byte <= 0x7e ? String.fromCharCode(byte) : '.';
+        } else {
+          if (i < 8) {
+            hexLeft.push('  ');
+          } else {
+            hexRight.push('  ');
+          }
+          ascii += ' ';
+        }
+      }
+
+      lines.push(`${addr}  ${hexLeft.join(' ')}  ${hexRight.join(' ')}  |${ascii}|`);
+    }
+
+    return {
+      lines,
+      truncated: totalBytes > maxBytes,
+      shownBytes: bytes.length,
+      totalBytes,
+    };
+  } catch {
+    return { lines: [], truncated: false, shownBytes: 0, totalBytes: 0 };
+  }
+}
+
 function shellEscapeSingleQuotes(value: string): string {
   return value.replace(/'/g, `'\\''`);
 }

@@ -4,6 +4,7 @@ import { ALLOWED_INGEST_METHODS } from '@hooklab/shared';
 import {
   AlertCircle,
   ArrowDownUp,
+  Calendar,
   Inbox,
   Pause,
   Play,
@@ -13,11 +14,13 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import { EventInspector } from '@/components/events/event-inspector';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
+import { Dropdown } from '@/components/ui/dropdown';
 import { Input } from '@/components/ui/input';
 import { MethodBadge } from '@/components/ui/method-badge';
 import { StatusDot, type StatusTone } from '@/components/ui/status-dot';
@@ -46,7 +49,29 @@ interface EventsWorkspaceProps {
     method: string;
     q: string;
     sort: 'newest' | 'oldest';
+    from: string;
+    to: string;
   };
+}
+
+function toDatetimeLocalValue(iso: string): string {
+  if (!iso) {
+    return '';
+  }
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function fromDatetimeLocalValue(local: string): string {
+  if (!local) {
+    return '';
+  }
+  const date = new Date(local);
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString();
 }
 
 function streamBadgeMeta(state: StreamConnectionState): {
@@ -76,6 +101,7 @@ export function EventsWorkspace({
   initialEventDetail,
   initialFilters,
 }: EventsWorkspaceProps) {
+  const router = useRouter();
   const [events, setEvents] = React.useState<EventSummaryDto[]>(initialEvents);
   const [nextCursor, setNextCursor] = React.useState<string | null>(initialNextCursor);
   const [hasMore, setHasMore] = React.useState(initialHasMore);
@@ -88,6 +114,17 @@ export function EventsWorkspace({
   const [searchInput, setSearchInput] = React.useState(initialFilters.q);
   const [debouncedQuery, setDebouncedQuery] = React.useState(initialFilters.q);
   const [sort, setSort] = React.useState<'newest' | 'oldest'>(initialFilters.sort);
+  const [fromFilter, setFromFilter] = React.useState(initialFilters.from);
+  const [toFilter, setToFilter] = React.useState(initialFilters.to);
+  const [datePresetLabel, setDatePresetLabel] = React.useState<string | null>(
+    initialFilters.from || initialFilters.to ? 'Custom range' : null,
+  );
+  const [draftFromLocal, setDraftFromLocal] = React.useState(() =>
+    toDatetimeLocalValue(initialFilters.from),
+  );
+  const [draftToLocal, setDraftToLocal] = React.useState(() =>
+    toDatetimeLocalValue(initialFilters.to),
+  );
 
   const [selectedEventId, setSelectedEventId] = React.useState<string | null>(
     initialSelectedEventId,
@@ -106,6 +143,7 @@ export function EventsWorkspace({
   const [recentIds, setRecentIds] = React.useState<Record<string, boolean>>({});
   const searchInputRef = React.useRef<HTMLInputElement | null>(null);
   const hasMountedFiltersRef = React.useRef(false);
+  const streamRefreshTimerRef = React.useRef<number | null>(null);
 
   // Sync when project changes via SSR refresh
   React.useEffect(() => {
@@ -148,12 +186,18 @@ export function EventsWorkspace({
       if (debouncedQuery) {
         params.set('q', debouncedQuery);
       }
+      if (fromFilter) {
+        params.set('from', fromFilter);
+      }
+      if (toFilter) {
+        params.set('to', toFilter);
+      }
       if (cursor) {
         params.set('cursor', cursor);
       }
       return params;
     },
-    [sort, endpointFilter, methodFilter, debouncedQuery],
+    [sort, endpointFilter, methodFilter, debouncedQuery, fromFilter, toFilter],
   );
 
   const fetchEventsList = React.useCallback(
@@ -186,12 +230,15 @@ export function EventsWorkspace({
           setNextCursor(data.nextCursor);
           setHasMore(data.hasMore);
         } else if (silent) {
+          let appendedOlderCount = 0;
           setEvents((prev) => {
             const existingIds = new Set(prev.map((item) => item.id));
+            const freshItems: EventSummaryDto[] = [];
             const freshIds: Record<string, boolean> = {};
             for (const item of data.events) {
               if (!existingIds.has(item.id)) {
                 freshIds[item.id] = true;
+                freshItems.push(item);
               }
             }
             if (Object.keys(freshIds).length > 0) {
@@ -206,10 +253,16 @@ export function EventsWorkspace({
                 });
               }, 2400);
             }
+            if (prev.length > data.events.length) {
+              appendedOlderCount = prev.length;
+              return freshItems.length > 0 ? [...freshItems, ...prev] : prev;
+            }
             return data.events;
           });
-          setNextCursor(data.nextCursor);
-          setHasMore(data.hasMore);
+          if (appendedOlderCount === 0) {
+            setNextCursor(data.nextCursor);
+            setHasMore(data.hasMore);
+          }
         } else {
           setEvents(data.events);
           setNextCursor(data.nextCursor);
@@ -249,13 +302,19 @@ export function EventsWorkspace({
     if (debouncedQuery) {
       params.set('q', debouncedQuery);
     }
+    if (fromFilter) {
+      params.set('from', fromFilter);
+    }
+    if (toFilter) {
+      params.set('to', toFilter);
+    }
     if (sort !== 'newest') {
       params.set('sort', sort);
     }
     const queryString = params.toString();
     const targetUrl = queryString ? `/events?${queryString}` : '/events';
     window.history.replaceState(null, '', targetUrl);
-  }, [selectedEventId, endpointFilter, methodFilter, debouncedQuery, sort]);
+  }, [selectedEventId, endpointFilter, methodFilter, debouncedQuery, fromFilter, toFilter, sort]);
 
   // Fetch selected event detail whenever selection or sensitive toggle changes
   React.useEffect(() => {
@@ -308,7 +367,7 @@ export function EventsWorkspace({
     setMobileShowInspector(true);
   }, []);
 
-  // Keyboard shortcuts: / focuses search, j/k or ArrowDown/ArrowUp navigate events
+  // Keyboard shortcuts: / focuses search, j/k or ArrowDown/ArrowUp navigate events, Enter opens permalink
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -345,20 +404,47 @@ export function EventsWorkspace({
         if (prevEvent) {
           handleSelectEvent(prevEvent.id);
         }
+      } else if (
+        event.key === 'Enter' &&
+        selectedEventId &&
+        target &&
+        target.tagName !== 'BUTTON' &&
+        target.tagName !== 'A'
+      ) {
+        event.preventDefault();
+        router.push(`/events/${selectedEventId}`);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [events, selectedEventId, handleSelectEvent]);
+  }, [events, selectedEventId, handleSelectEvent, router]);
+
+  React.useEffect(() => {
+    return () => {
+      if (streamRefreshTimerRef.current !== null) {
+        window.clearTimeout(streamRefreshTimerRef.current);
+      }
+    };
+  }, []);
 
   const { status: streamStatus } = useEventStream({
     projectId: project.id,
     enabled: streamEnabled,
-    onEventCreated: () => {
-      if (sort === 'newest') {
-        void fetchEventsList({ silent: true });
+    onEventCreated: (payload) => {
+      if (sort !== 'newest') {
+        return;
       }
+      if (endpointFilter && payload.endpointId && payload.endpointId !== endpointFilter) {
+        return;
+      }
+      if (streamRefreshTimerRef.current !== null) {
+        window.clearTimeout(streamRefreshTimerRef.current);
+      }
+      streamRefreshTimerRef.current = window.setTimeout(() => {
+        streamRefreshTimerRef.current = null;
+        void fetchEventsList({ silent: true });
+      }, 120);
     },
   });
 
@@ -380,13 +466,33 @@ export function EventsWorkspace({
   };
 
   const activeFiltersCount =
-    (endpointFilter ? 1 : 0) + (methodFilter ? 1 : 0) + (debouncedQuery ? 1 : 0);
+    (endpointFilter ? 1 : 0) +
+    (methodFilter ? 1 : 0) +
+    (debouncedQuery ? 1 : 0) +
+    (fromFilter || toFilter ? 1 : 0);
+
+  const applyPresetRange = (hours: number | null, label: string | null) => {
+    if (hours === null) {
+      setFromFilter('');
+      setToFilter('');
+      setDraftFromLocal('');
+      setDraftToLocal('');
+      setDatePresetLabel(null);
+      return;
+    }
+    const iso = new Date(Date.now() - hours * 3600_000).toISOString();
+    setFromFilter(iso);
+    setToFilter('');
+    setDraftFromLocal(toDatetimeLocalValue(iso));
+    setDraftToLocal('');
+    setDatePresetLabel(label);
+  };
 
   const firstActiveEndpoint = endpoints.find((ep) => ep.isActive && ep.captureUrl);
   const streamMeta = streamBadgeMeta(streamStatus);
 
   return (
-    <div className="flex min-h-[calc(100vh-3.25rem)] flex-col md:h-screen">
+    <div className="flex min-h-[calc(100vh-3.25rem)] flex-col lg:h-screen">
       {/* Top Filter & Stream Bar */}
       <div className="border-b border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -437,7 +543,7 @@ export function EventsWorkspace({
               aria-label="Filter by endpoint"
               value={endpointFilter}
               onChange={(e) => setEndpointFilter(e.target.value)}
-              className="h-8 max-w-[160px] rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-xs text-[var(--fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+              className="h-8 max-w-[160px] rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-xs leading-tight text-[var(--fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
             >
               <option value="">All endpoints</option>
               {endpoints.map((ep) => (
@@ -452,7 +558,7 @@ export function EventsWorkspace({
               aria-label="Filter by HTTP method"
               value={methodFilter}
               onChange={(e) => setMethodFilter(e.target.value)}
-              className="h-8 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 font-mono text-xs text-[var(--fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+              className="h-8 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 font-mono text-xs leading-tight text-[var(--fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
             >
               <option value="">All methods</option>
               {ALLOWED_INGEST_METHODS.map((method) => (
@@ -461,6 +567,115 @@ export function EventsWorkspace({
                 </option>
               ))}
             </select>
+
+            <Dropdown
+              align="right"
+              menuClassName="left-0 xl:left-auto xl:right-0"
+              trigger={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  className={cn(
+                    'h-8',
+                    (fromFilter || toFilter) && 'border-emerald-500/40 text-emerald-400',
+                  )}
+                  aria-label="Filter by date range"
+                >
+                  <Calendar className="h-3.5 w-3.5" />
+                  <span>{datePresetLabel ?? 'Any time'}</span>
+                </Button>
+              }
+            >
+              {(close) => (
+                <div className="w-72 space-y-2.5 p-2 text-xs">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+                    Quick Ranges
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { label: 'All time', hours: null },
+                        { label: 'Last 1h', hours: 1 },
+                        { label: 'Last 24h', hours: 24 },
+                        { label: 'Last 7d', hours: 24 * 7 },
+                      ] as const
+                    ).map((preset) => (
+                      <Button
+                        key={preset.label}
+                        type="button"
+                        variant={
+                          (preset.hours === null && !fromFilter && !toFilter) ||
+                          datePresetLabel === preset.label
+                            ? 'secondary'
+                            : 'outline'
+                        }
+                        size="xs"
+                        onClick={() => {
+                          applyPresetRange(preset.hours, preset.hours === null ? null : preset.label);
+                          close();
+                        }}
+                      >
+                        {preset.label}
+                      </Button>
+                    ))}
+                  </div>
+
+                  <div className="border-t border-[var(--border)] pt-2">
+                    <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+                      Custom Window
+                    </div>
+                    <div className="space-y-2">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] text-[var(--fg-muted)]">From</span>
+                        <Input
+                          type="datetime-local"
+                          value={draftFromLocal}
+                          onChange={(e) => setDraftFromLocal(e.target.value)}
+                          className="h-7 px-2 font-mono text-[11px]"
+                        />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] text-[var(--fg-muted)]">To</span>
+                        <Input
+                          type="datetime-local"
+                          value={draftToLocal}
+                          onChange={(e) => setDraftToLocal(e.target.value)}
+                          className="h-7 px-2 font-mono text-[11px]"
+                        />
+                      </label>
+                      <div className="flex justify-end gap-1.5 pt-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => {
+                            applyPresetRange(null, null);
+                            close();
+                          }}
+                        >
+                          Reset
+                        </Button>
+                        <Button
+                          type="button"
+                          size="xs"
+                          onClick={() => {
+                            const nextFrom = fromDatetimeLocalValue(draftFromLocal);
+                            const nextTo = fromDatetimeLocalValue(draftToLocal);
+                            setFromFilter(nextFrom);
+                            setToFilter(nextTo);
+                            setDatePresetLabel(nextFrom || nextTo ? 'Custom range' : null);
+                            close();
+                          }}
+                        >
+                          Apply
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </Dropdown>
 
             <Button
               type="button"
@@ -499,6 +714,19 @@ export function EventsWorkspace({
             mobileShowInspector ? 'hidden lg:flex' : 'flex',
           )}
         >
+          {streamStatus === 'reconnecting' ? (
+            <div className="mx-3 mt-3 flex items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-300">
+              <span>Live stream interrupted. Reconnecting automatically...</span>
+              <button
+                type="button"
+                onClick={() => void fetchEventsList({ silent: true })}
+                className="font-medium underline underline-offset-2 hover:text-amber-200"
+              >
+                Sync now
+              </button>
+            </div>
+          ) : null}
+
           {listError ? (
             <div className="m-3 flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -551,6 +779,7 @@ export function EventsWorkspace({
                       setMethodFilter('');
                       setSearchInput('');
                       setDebouncedQuery('');
+                      applyPresetRange(null, null);
                     }}
                   >
                     Clear filters

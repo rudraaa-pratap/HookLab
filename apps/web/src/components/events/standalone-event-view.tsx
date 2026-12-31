@@ -42,7 +42,7 @@ export function StandaloneEventView({ initialEvent }: { initialEvent: EventDetai
   };
 
   return (
-    <div className="flex min-h-[calc(100vh-3.25rem)] flex-col md:h-screen">
+    <div className="flex min-h-[calc(100vh-3.25rem)] flex-col lg:h-screen">
       <div className="flex items-center gap-1.5 border-b border-[var(--border)] bg-[var(--bg-elevated)] px-5 py-2.5 text-xs text-[var(--fg-muted)]">
         <Link href="/events" className="hover:text-[var(--fg)]">
           Events
@@ -59,6 +59,7 @@ export function StandaloneEventView({ initialEvent }: { initialEvent: EventDetai
           onToggleIncludeSensitive={() => void handleToggleIncludeSensitive()}
           onDelete={handleDelete}
           onBack={() => router.push('/events')}
+          layout="two-column"
         />
       </div>
     </div>

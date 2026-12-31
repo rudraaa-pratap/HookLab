@@ -9,6 +9,7 @@ import {
   Eye,
   EyeOff,
   FileCode2,
+  History,
   Lock,
   Play,
   Search,
@@ -29,6 +30,7 @@ import {
   buildEventCurlCommand,
   formatBytes,
   formatExactTime,
+  formatHexDump,
   formatPreciseUtc,
   formatRelativeTime,
   tryParseJson,
@@ -37,6 +39,7 @@ import type { EventDetailDto } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 type InspectorTab = 'body' | 'headers' | 'query' | 'metadata';
+type BinaryViewMode = 'hex' | 'base64';
 
 interface EventInspectorProps {
   event: EventDetailDto | null;
@@ -47,6 +50,7 @@ interface EventInspectorProps {
   onDelete: (eventId: string) => Promise<void>;
   onBack?: () => void;
   standaloneHref?: string;
+  layout?: 'stacked' | 'two-column';
 }
 
 export function EventInspector({
@@ -58,8 +62,10 @@ export function EventInspector({
   onDelete,
   onBack,
   standaloneHref,
+  layout = 'stacked',
 }: EventInspectorProps) {
   const [activeTab, setActiveTab] = React.useState<InspectorTab>('body');
+  const [binaryViewMode, setBinaryViewMode] = React.useState<BinaryViewMode>('hex');
   const [headerSearch, setHeaderSearch] = React.useState('');
   const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
@@ -75,6 +81,13 @@ export function EventInspector({
       return { ok: false as const };
     }
     return tryParseJson(event.body);
+  }, [event]);
+
+  const hexDump = React.useMemo(() => {
+    if (!event || !event.isBinary) {
+      return null;
+    }
+    return formatHexDump(event.body);
   }, [event]);
 
   const headerEntries = React.useMemo(() => {
@@ -241,6 +254,9 @@ export function EventInspector({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {event.body.length > 0 ? (
+              <CopyButton value={event.body} label="Copy Body" />
+            ) : null}
             <CopyButton value={curlCommand} label="Copy cURL" />
             <Button
               type="button"
@@ -282,295 +298,462 @@ export function EventInspector({
           </div>
         </div>
 
-        {/* Segmented Inspector Tabs */}
-        <div className="mt-4 flex flex-wrap items-center gap-1 border-t border-[var(--border)] pt-3">
-          {(
-            [
-              {
-                key: 'body',
-                label: 'Body',
-                badge: parsedJson.ok ? 'JSON' : event.isBinary ? 'BIN' : 'TEXT',
-              },
-              { key: 'headers', label: 'Headers', badge: String(headerCount) },
-              { key: 'query', label: 'Query', badge: String(queryCount) },
-              { key: 'metadata', label: 'Raw & Metadata' },
-            ] as const
-          ).map((tab) => {
-            const active = activeTab === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setActiveTab(tab.key)}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-                  active
-                    ? 'bg-[var(--bg-subtle)] text-[var(--fg)]'
-                    : 'text-[var(--fg-muted)] hover:bg-[var(--bg-muted)] hover:text-[var(--fg)]',
-                )}
-              >
-                <span>{tab.label}</span>
-                {'badge' in tab ? (
-                  <span className="rounded bg-[var(--bg)] px-1 py-0.2 font-mono text-[10px] text-[var(--fg-muted)] tabular-nums">
-                    {tab.badge}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Inspector Body */}
-      <div className="flex-1 overflow-y-auto p-5">
-        {activeTab === 'body' ? (
-          <div className="space-y-3">
-            {event.isBinary ? (
-              <div className="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 text-xs text-amber-400">
-                    <Binary className="h-4 w-4" />
-                    <span>
-                      Binary payload ({formatBytes(event.bodySize)}) encoded as Base64 for safe
-                      inspection
+        {/* Segmented Inspector Tabs (shown in header when stacked) */}
+        {layout === 'stacked' ? (
+          <div className="mt-4 flex flex-wrap items-center gap-1 border-t border-[var(--border)] pt-3">
+            {(
+              [
+                {
+                  key: 'body',
+                  label: 'Body',
+                  badge: parsedJson.ok ? 'JSON' : event.isBinary ? 'BIN' : 'TEXT',
+                },
+                { key: 'headers', label: 'Headers', badge: String(headerCount) },
+                { key: 'query', label: 'Query', badge: String(queryCount) },
+                { key: 'metadata', label: 'Raw & Metadata' },
+              ] as const
+            ).map((tab) => {
+              const active = activeTab === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveTab(tab.key)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                    active
+                      ? 'bg-[var(--bg-subtle)] text-[var(--fg)]'
+                      : 'text-[var(--fg-muted)] hover:bg-[var(--bg-muted)] hover:text-[var(--fg)]',
+                  )}
+                >
+                  <span>{tab.label}</span>
+                  {'badge' in tab ? (
+                    <span className="rounded bg-[var(--bg)] px-1 py-0.2 font-mono text-[10px] text-[var(--fg-muted)] tabular-nums">
+                      {tab.badge}
                     </span>
-                  </div>
-                  <CopyButton value={event.body} label="Copy Base64" />
-                </div>
-                <pre className="max-h-96 overflow-auto rounded border border-[var(--border)] bg-[var(--bg-elevated)] p-3 font-mono text-xs break-all text-[var(--fg-secondary)]">
-                  {event.body || '(empty)'}
-                </pre>
-              </div>
-            ) : event.body.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-[var(--border-strong)] p-8 text-center">
-                <p className="text-xs font-medium text-[var(--fg-secondary)]">Empty request body</p>
-                <p className="mt-1 font-mono text-[11px] text-[var(--fg-muted)]">
-                  0 bytes received on {event.method} {event.path}
-                </p>
-              </div>
-            ) : parsedJson.ok ? (
-              <JsonTreeViewer value={parsedJson.value} rawText={event.body} />
-            ) : (
-              <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
-                <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg-muted)]/40 px-3 py-2">
-                  <span className="font-mono text-[11px] text-[var(--fg-muted)]">
-                    Raw {event.contentType ?? 'text/plain'} · {formatBytes(event.bodySize)}
-                  </span>
-                  <CopyButton value={event.body} label="Copy Body" />
-                </div>
-                <pre className="max-h-[540px] overflow-auto p-3.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all text-[var(--fg-secondary)]">
-                  {event.body}
-                </pre>
-              </div>
-            )}
+                  ) : null}
+                </button>
+              );
+            })}
           </div>
         ) : null}
+      </div>
 
-        {activeTab === 'headers' ? (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="relative w-full sm:w-72">
-                <Search className="pointer-events-none absolute top-2 left-2.5 h-4 w-4 text-[var(--fg-muted)]" />
-                <Input
-                  type="text"
-                  placeholder="Filter headers..."
-                  value={headerSearch}
-                  onChange={(e) => setHeaderSearch(e.target.value)}
-                  className="pr-7 pl-8"
-                />
-                {headerSearch ? (
-                  <button
-                    type="button"
-                    onClick={() => setHeaderSearch('')}
-                    aria-label="Clear header search"
-                    className="absolute top-2 right-2 text-[var(--fg-muted)] hover:text-[var(--fg)]"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                ) : null}
-              </div>
+      {/* Main Content Area */}
+      {(() => {
+        const metadataRows = (
+          [
+            ['Event ID', event.id],
+            ['Endpoint', `${event.endpointName} (${event.endpointId})`],
+            ['Method & Path', `${event.method} ${event.path}`],
+            ['Detected Event Type', event.detectedEventType ?? '—'],
+            ['Content-Type', event.contentType ?? '—'],
+            ['Source IP', event.sourceIp ?? 'Not recorded'],
+            [
+              'Body Size',
+              `${event.bodySize.toLocaleString()} bytes (${formatBytes(event.bodySize)})`,
+            ],
+            ['Body Encoding', event.bodyEncoding],
+            ['Body SHA-256', event.bodySha256],
+            ['Received (UTC)', formatPreciseUtc(event.receivedAt)],
+          ] as const
+        );
 
-              {event.redactedHeaderKeys.length > 0 ? (
-                event.canRevealSensitiveHeaders ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    onClick={onToggleIncludeSensitive}
-                  >
-                    {includeSensitive ? (
-                      <>
-                        <EyeOff className="h-3.5 w-3.5" />
-                        <span>Mask sensitive headers</span>
-                      </>
-                    ) : (
-                      <>
-                        <Eye className="h-3.5 w-3.5" />
-                        <span>Reveal sensitive headers</span>
-                      </>
-                    )}
-                  </Button>
-                ) : (
-                  <Link
-                    href="/settings"
-                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--fg-muted)] transition-colors hover:text-[var(--fg)]"
-                  >
-                    <Lock className="h-3 w-3 text-emerald-400" />
-                    <span>Sensitive headers masked by project policy</span>
-                  </Link>
-                )
-              ) : null}
+        const rawRequestPanel = (
+          <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
+            <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg-muted)]/40 px-3.5 py-2">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--fg-secondary)]">
+                <Terminal className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Sanitized HTTP Request Preview</span>
+              </span>
+              <CopyButton value={rawHttpPreview} label="Copy Raw" />
             </div>
+            <pre className="max-h-96 overflow-auto p-3.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-[var(--fg-muted)]">
+              {rawHttpPreview}
+            </pre>
+          </div>
+        );
 
-            {headerEntries.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-[var(--border-strong)] p-8 text-center text-xs text-[var(--fg-muted)]">
-                {headerCount === 0
-                  ? 'No HTTP headers recorded.'
-                  : 'No headers match your search filter.'}
+        const tabPanels = (
+          <>
+            {activeTab === 'body' ? (
+              <div className="space-y-3">
+                {event.isBinary ? (
+                  <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-muted)]/40 px-3 py-2">
+                      <div className="flex items-center gap-2 text-xs text-amber-400">
+                        <Binary className="h-4 w-4 shrink-0" />
+                        <span>Binary payload ({formatBytes(event.bodySize)})</span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <div className="inline-flex rounded-md border border-[var(--border)] bg-[var(--bg-elevated)] p-0.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => setBinaryViewMode('hex')}
+                            className={cn(
+                              'rounded px-2 py-0.5 font-medium transition-colors',
+                              binaryViewMode === 'hex'
+                                ? 'bg-[var(--bg-subtle)] text-[var(--fg)]'
+                                : 'text-[var(--fg-muted)] hover:text-[var(--fg)]',
+                            )}
+                          >
+                            Hex Dump
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setBinaryViewMode('base64')}
+                            className={cn(
+                              'rounded px-2 py-0.5 font-medium transition-colors',
+                              binaryViewMode === 'base64'
+                                ? 'bg-[var(--bg-subtle)] text-[var(--fg)]'
+                                : 'text-[var(--fg-muted)] hover:text-[var(--fg)]',
+                            )}
+                          >
+                            Base64
+                          </button>
+                        </div>
+                        <CopyButton value={event.body} label="Copy Base64" />
+                      </div>
+                    </div>
+
+                    {binaryViewMode === 'hex' && hexDump ? (
+                      <div className="p-3">
+                        <pre className="max-h-96 overflow-auto font-mono text-[11px] leading-[1.6] text-[var(--fg-secondary)]">
+                          {hexDump.lines.length > 0 ? hexDump.lines.join('\n') : '(empty)'}
+                        </pre>
+                        {hexDump.truncated ? (
+                          <p className="mt-2 font-mono text-[11px] text-[var(--fg-muted)]">
+                            Showing first {formatBytes(hexDump.shownBytes)} of{' '}
+                            {formatBytes(hexDump.totalBytes)}.
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <pre className="max-h-96 overflow-auto p-3 font-mono text-xs break-all text-[var(--fg-secondary)]">
+                        {event.body || '(empty)'}
+                      </pre>
+                    )}
+                  </div>
+                ) : event.body.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-[var(--border-strong)] p-8 text-center">
+                    <p className="text-xs font-medium text-[var(--fg-secondary)]">
+                      Empty request body
+                    </p>
+                    <p className="mt-1 font-mono text-[11px] text-[var(--fg-muted)]">
+                      0 bytes received on {event.method} {event.path}
+                    </p>
+                  </div>
+                ) : parsedJson.ok ? (
+                  <JsonTreeViewer value={parsedJson.value} rawText={event.body} />
+                ) : (
+                  <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
+                    <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg-muted)]/40 px-3 py-2">
+                      <span className="font-mono text-[11px] text-[var(--fg-muted)]">
+                        Raw {event.contentType ?? 'text/plain'} · {formatBytes(event.bodySize)}
+                      </span>
+                      <CopyButton value={event.body} label="Copy Body" />
+                    </div>
+                    <pre className="max-h-[540px] overflow-auto p-3.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all text-[var(--fg-secondary)]">
+                      {event.body}
+                    </pre>
+                  </div>
+                )}
               </div>
-            ) : (
-              <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
-                <table className="w-full border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-[var(--border)] bg-[var(--bg-muted)]/40 text-[10px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
-                      <th className="w-1/3 px-3.5 py-2">Header</th>
-                      <th className="px-3.5 py-2">Value</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
-                    {headerEntries.map(([key, val]) => {
-                      const values = Array.isArray(val) ? val : [val];
-                      const isRedactedKey = redactedKeySet.has(key.toLowerCase());
+            ) : null}
 
-                      return (
-                        <tr key={key} className="hover:bg-[var(--bg-muted)]/30">
-                          <td className="px-3.5 py-2 align-top font-mono text-[var(--json-key)]">
-                            <div className="flex items-center gap-1.5">
-                              <span className="break-all">{key}</span>
-                              {isRedactedKey ? (
-                                <span title="Sensitive header key">
-                                  <Lock className="h-3 w-3 shrink-0 text-[var(--fg-muted)]" />
-                                </span>
-                              ) : null}
-                            </div>
-                          </td>
-                          <td className="px-3.5 py-2 align-top font-mono text-[var(--fg-secondary)]">
-                            <div className="space-y-1">
+            {activeTab === 'headers' ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="relative w-full sm:w-72">
+                    <Search className="pointer-events-none absolute top-2 left-2.5 h-4 w-4 text-[var(--fg-muted)]" />
+                    <Input
+                      type="text"
+                      placeholder="Filter headers..."
+                      value={headerSearch}
+                      onChange={(e) => setHeaderSearch(e.target.value)}
+                      className="pr-7 pl-8"
+                    />
+                    {headerSearch ? (
+                      <button
+                        type="button"
+                        onClick={() => setHeaderSearch('')}
+                        aria-label="Clear header search"
+                        className="absolute top-2 right-2 text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {event.redactedHeaderKeys.length > 0 ? (
+                    event.canRevealSensitiveHeaders ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={onToggleIncludeSensitive}
+                      >
+                        {includeSensitive ? (
+                          <>
+                            <EyeOff className="h-3.5 w-3.5" />
+                            <span>Mask sensitive headers</span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>Reveal sensitive headers</span>
+                          </>
+                        )}
+                      </Button>
+                    ) : (
+                      <Link
+                        href="/settings"
+                        className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1 text-[11px] text-[var(--fg-muted)] transition-colors hover:text-[var(--fg)]"
+                      >
+                        <Lock className="h-3 w-3 text-emerald-400" />
+                        <span>Sensitive headers masked by project policy</span>
+                      </Link>
+                    )
+                  ) : null}
+                </div>
+
+                {headerEntries.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-[var(--border-strong)] p-8 text-center text-xs text-[var(--fg-muted)]">
+                    {headerCount === 0
+                      ? 'No HTTP headers recorded.'
+                      : 'No headers match your search filter.'}
+                  </div>
+                ) : (
+                  <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-[var(--border)] bg-[var(--bg-muted)]/40 text-[10px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+                          <th className="w-1/3 px-3.5 py-2">Header</th>
+                          <th className="px-3.5 py-2">Value</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border)]">
+                        {headerEntries.map(([key, val]) => {
+                          const values = Array.isArray(val) ? val : [val];
+                          const isRedactedKey = redactedKeySet.has(key.toLowerCase());
+
+                          return (
+                            <tr key={key} className="hover:bg-[var(--bg-muted)]/30">
+                              <td className="px-3.5 py-2 align-top font-mono text-[var(--json-key)]">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="break-all">{key}</span>
+                                  {isRedactedKey ? (
+                                    <span title="Sensitive header key">
+                                      <Lock className="h-3 w-3 shrink-0 text-[var(--fg-muted)]" />
+                                    </span>
+                                  ) : null}
+                                </div>
+                              </td>
+                              <td className="px-3.5 py-2 align-top font-mono text-[var(--fg-secondary)]">
+                                <div className="space-y-1">
+                                  {values.map((item, idx) => (
+                                    <div key={idx} className="flex items-start justify-between gap-2">
+                                      <span className="break-all">
+                                        {item === '[REDACTED]' ? (
+                                          <Badge variant="muted">[REDACTED]</Badge>
+                                        ) : (
+                                          item
+                                        )}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            ) : null}
+
+            {activeTab === 'query' ? (
+              queryEntries.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-[var(--border-strong)] p-8 text-center text-xs text-[var(--fg-muted)]">
+                  No query parameters were sent with this request.
+                </div>
+              ) : (
+                <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[var(--border)] bg-[var(--bg-muted)]/40 text-[10px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+                        <th className="w-1/3 px-3.5 py-2">Parameter</th>
+                        <th className="px-3.5 py-2">Value</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {queryEntries.map(([key, val]) => {
+                        const values = Array.isArray(val) ? val : [val];
+                        return (
+                          <tr key={key} className="hover:bg-[var(--bg-muted)]/30">
+                            <td className="px-3.5 py-2 align-top font-mono text-[var(--json-key)] break-all">
+                              {key}
+                            </td>
+                            <td className="px-3.5 py-2 align-top font-mono text-[var(--fg-secondary)]">
                               {values.map((item, idx) => (
-                                <div key={idx} className="flex items-start justify-between gap-2">
-                                  <span className="break-all">
-                                    {item === '[REDACTED]' ? (
-                                      <Badge variant="muted">[REDACTED]</Badge>
-                                    ) : (
-                                      item
-                                    )}
-                                  </span>
+                                <div key={idx} className="break-all">
+                                  {item}
                                 </div>
                               ))}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        ) : null}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            ) : null}
 
-        {activeTab === 'query' ? (
-          queryEntries.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-[var(--border-strong)] p-8 text-center text-xs text-[var(--fg-muted)]">
-              No query parameters were sent with this request.
-            </div>
-          ) : (
-            <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--border)] bg-[var(--bg-muted)]/40 text-[10px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
-                    <th className="w-1/3 px-3.5 py-2">Parameter</th>
-                    <th className="px-3.5 py-2">Value</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {queryEntries.map(([key, val]) => {
-                    const values = Array.isArray(val) ? val : [val];
+            {activeTab === 'metadata' ? (
+              layout === 'two-column' ? (
+                rawRequestPanel
+              ) : (
+                <div className="space-y-5">
+                  <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
+                    <dl className="divide-y divide-[var(--border)] text-xs">
+                      {metadataRows.map(([label, val]) => (
+                        <div
+                          key={label}
+                          className="grid grid-cols-1 gap-1 px-3.5 py-2.5 sm:grid-cols-3"
+                        >
+                          <dt className="font-medium text-[var(--fg-muted)]">{label}</dt>
+                          <dd className="font-mono text-[var(--fg-secondary)] break-all sm:col-span-2">
+                            {val}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+
+                  {rawRequestPanel}
+
+                  <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-xs text-[var(--fg-muted)]">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    <span>
+                      Raw request bytes are stored losslessly and preserved immutably for future
+                      replay attempts.
+                    </span>
+                  </div>
+                </div>
+              )
+            ) : null}
+          </>
+        );
+
+        if (layout === 'two-column') {
+          return (
+            <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[380px_minmax(0,1fr)]">
+              {/* Left Column: Overview Metadata + Attempts */}
+              <aside
+                aria-label="Event metadata and attempts"
+                className="space-y-4 overflow-y-auto border-b border-[var(--border)] bg-[var(--bg-sidebar)] p-4 lg:border-r lg:border-b-0"
+              >
+                <div className="space-y-2">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+                    Overview Metadata
+                  </h3>
+                  <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
+                    <dl className="divide-y divide-[var(--border)] text-xs">
+                      {metadataRows.map(([label, val]) => (
+                        <div
+                          key={label}
+                          className="grid grid-cols-[110px_minmax(0,1fr)] items-baseline gap-2 px-3 py-1.5"
+                        >
+                          <dt className="text-[11px] font-medium text-[var(--fg-muted)]">{label}</dt>
+                          <dd className="font-mono text-[11px] text-[var(--fg-secondary)] break-all">
+                            {val}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+                      Delivery Attempts
+                    </h3>
+                    <Badge variant="muted" className="text-[10px]">
+                      Phase 3
+                    </Badge>
+                  </div>
+                  <div className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg)] p-3.5 text-center">
+                    <span className="mx-auto flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg-muted)] text-[var(--fg-muted)]">
+                      <History className="h-3.5 w-3.5" />
+                    </span>
+                    <p className="mt-2 text-xs font-medium text-[var(--fg-secondary)]">
+                      No delivery attempts yet
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--fg-muted)]">
+                      Manual replay workbench and recorded attempt history arrive in Phase 3.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-[11px] leading-relaxed text-[var(--fg-muted)]">
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <span>
+                    Raw request bytes are stored losslessly and preserved immutably for replay.
+                  </span>
+                </div>
+              </aside>
+
+              {/* Right Column: Body / Headers / Query / Raw Tabs */}
+              <div className="flex min-h-0 flex-col bg-[var(--bg)]">
+                <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border)] bg-[var(--bg-elevated)] px-5 py-2.5">
+                  {(
+                    [
+                      {
+                        key: 'body',
+                        label: 'Body',
+                        badge: parsedJson.ok ? 'JSON' : event.isBinary ? 'BIN' : 'TEXT',
+                      },
+                      { key: 'headers', label: 'Headers', badge: String(headerCount) },
+                      { key: 'query', label: 'Query', badge: String(queryCount) },
+                      { key: 'metadata', label: 'Raw' },
+                    ] as const
+                  ).map((tab) => {
+                    const active = activeTab === tab.key;
                     return (
-                      <tr key={key} className="hover:bg-[var(--bg-muted)]/30">
-                        <td className="px-3.5 py-2 align-top font-mono text-[var(--json-key)] break-all">
-                          {key}
-                        </td>
-                        <td className="px-3.5 py-2 align-top font-mono text-[var(--fg-secondary)]">
-                          {values.map((item, idx) => (
-                            <div key={idx} className="break-all">
-                              {item}
-                            </div>
-                          ))}
-                        </td>
-                      </tr>
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setActiveTab(tab.key)}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                          active
+                            ? 'bg-[var(--bg-subtle)] text-[var(--fg)]'
+                            : 'text-[var(--fg-muted)] hover:bg-[var(--bg-muted)] hover:text-[var(--fg)]',
+                        )}
+                      >
+                        <span>{tab.label}</span>
+                        {'badge' in tab ? (
+                          <span className="rounded bg-[var(--bg)] px-1 py-0.2 font-mono text-[10px] text-[var(--fg-muted)] tabular-nums">
+                            {tab.badge}
+                          </span>
+                        ) : null}
+                      </button>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-          )
-        ) : null}
-
-        {activeTab === 'metadata' ? (
-          <div className="space-y-5">
-            <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
-              <dl className="divide-y divide-[var(--border)] text-xs">
-                {(
-                  [
-                    ['Event ID', event.id],
-                    ['Endpoint', `${event.endpointName} (${event.endpointId})`],
-                    ['Method & Path', `${event.method} ${event.path}`],
-                    ['Detected Event Type', event.detectedEventType ?? '—'],
-                    ['Content-Type', event.contentType ?? '—'],
-                    ['Source IP', event.sourceIp ?? 'Not recorded'],
-                    [
-                      'Body Size',
-                      `${event.bodySize.toLocaleString()} bytes (${formatBytes(event.bodySize)})`,
-                    ],
-                    ['Body Encoding', event.bodyEncoding],
-                    ['Body SHA-256', event.bodySha256],
-                    ['Received (UTC)', formatPreciseUtc(event.receivedAt)],
-                  ] as const
-                ).map(([label, val]) => (
-                  <div key={label} className="grid grid-cols-1 gap-1 px-3.5 py-2.5 sm:grid-cols-3">
-                    <dt className="font-medium text-[var(--fg-muted)]">{label}</dt>
-                    <dd className="font-mono text-[var(--fg-secondary)] break-all sm:col-span-2">
-                      {val}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-
-            <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
-              <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg-muted)]/40 px-3.5 py-2">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-[var(--fg-secondary)]">
-                  <Terminal className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>Sanitized HTTP Request Preview</span>
-                </span>
-                <CopyButton value={rawHttpPreview} label="Copy Raw" />
+                </div>
+                <div className="flex-1 overflow-y-auto p-5">{tabPanels}</div>
               </div>
-              <pre className="max-h-80 overflow-auto p-3.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-[var(--fg-muted)]">
-                {rawHttpPreview}
-              </pre>
             </div>
+          );
+        }
 
-            <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-xs text-[var(--fg-muted)]">
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-              <span>
-                Raw request bytes are stored losslessly and preserved immutably for future replay
-                attempts.
-              </span>
-            </div>
-          </div>
-        ) : null}
-      </div>
+        return <div className="flex-1 overflow-y-auto p-5">{tabPanels}</div>;
+      })()}
 
       <Dialog
         open={deleteDialogOpen}

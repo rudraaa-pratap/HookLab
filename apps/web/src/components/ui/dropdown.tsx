@@ -8,9 +8,16 @@ interface DropdownProps {
   children: (close: () => void) => React.ReactNode;
   align?: 'left' | 'right';
   className?: string;
+  menuClassName?: string;
 }
 
-export function Dropdown({ trigger, children, align = 'left', className }: DropdownProps) {
+export function Dropdown({
+  trigger,
+  children,
+  align = 'left',
+  className,
+  menuClassName,
+}: DropdownProps) {
   const [open, setOpen] = React.useState(false);
   const containerRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -59,6 +66,7 @@ export function Dropdown({ trigger, children, align = 'left', className }: Dropd
           className={cn(
             'animate-pop-in absolute top-full z-40 mt-1.5 min-w-[220px] rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-1 shadow-xl',
             align === 'right' ? 'right-0' : 'left-0',
+            menuClassName,
           )}
         >
           {children(() => setOpen(false))}
