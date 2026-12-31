@@ -5,10 +5,9 @@ import {
   eq,
   eventBodies,
   events,
-  sql,
   type StoredQuery,
 } from '@hooklab/database';
-import { ALLOWED_INGEST_METHODS, type ApiEnv, NOTIFY_CHANNEL } from '@hooklab/shared';
+import { ALLOWED_INGEST_METHODS, type ApiEnv } from '@hooklab/shared';
 import rateLimit from '@fastify/rate-limit';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -16,6 +15,7 @@ import { inspectBody } from '../lib/body.js';
 import { detectEventType } from '../lib/event-detector.js';
 import { findRedactedHeaderKeys, getHeaderFirstValue, normalizeHeaders } from '../lib/headers.js';
 import { hashToken } from '../lib/token.js';
+import { emitEventBusNotification } from '../services/event-bus.js';
 
 interface IngestRouteOptions {
   db: Database;
@@ -160,18 +160,16 @@ export const ingestRoutes: FastifyPluginAsyncZod<IngestRouteOptions> = async (ap
     });
 
     // Notify listeners only after the transaction commits so SSE consumers can query the committed row.
-    const notifyPayload = JSON.stringify({
-      type: 'event.created',
-      eventId: createdEvent.id,
-      projectId: endpoint.projectId,
-      endpointId: endpoint.id,
-    });
-
-    try {
-      await db.execute(sql`SELECT pg_notify(${NOTIFY_CHANNEL}, ${notifyPayload})`);
-    } catch (err) {
-      request.log.warn({ err, eventId: createdEvent.id }, 'Failed to emit event notification');
-    }
+    await emitEventBusNotification(
+      db,
+      {
+        type: 'event.created',
+        eventId: createdEvent.id,
+        projectId: endpoint.projectId,
+        endpointId: endpoint.id,
+      },
+      request.log,
+    );
 
     return reply.code(202).send({
       ok: true as const,

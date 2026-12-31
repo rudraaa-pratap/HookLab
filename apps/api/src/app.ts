@@ -16,6 +16,7 @@ import { eventRoutes } from './routes/events.js';
 import { healthRoutes } from './routes/health.js';
 import { ingestRoutes } from './routes/ingest.js';
 import { projectRoutes } from './routes/projects.js';
+import { replayRoutes } from './routes/replay.js';
 import { EventBus } from './services/event-bus.js';
 
 export interface BuildAppOptions {
@@ -106,6 +107,7 @@ export async function buildApp({ env, dbClient, eventBus }: BuildAppOptions): Pr
   await app.register(projectRoutes, { db: ownedDbClient.db, env });
   await app.register(endpointRoutes, { db: ownedDbClient.db, env });
   await app.register(eventRoutes, { db: ownedDbClient.db, env, eventBus: ownedEventBus });
+  await app.register(replayRoutes, { db: ownedDbClient.db, env });
   await app.register(ingestRoutes, { db: ownedDbClient.db, env });
 
   app.addHook('onClose', async () => {

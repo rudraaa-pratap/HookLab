@@ -18,12 +18,12 @@ import { ALLOWED_INGEST_METHODS, type ApiEnv } from '@hooklab/shared';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { decodeEventCursor, encodeEventCursor, escapeLikePattern } from '../lib/cursor.js';
-import { maskSensitiveHeaders } from '../lib/headers.js';
 import {
   apiErrorSchema,
   apiOkSchema,
   eventDetailDtoSchema,
   eventSummaryDtoSchema,
+  toEventDetailDto,
 } from '../lib/schemas.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 import type { EventBus, EventBusNotification } from '../services/event-bus.js';
@@ -288,41 +288,14 @@ export const eventRoutes: FastifyPluginAsyncZod<EventRouteOptions> = async (app,
         .limit(1);
 
       const canRevealSensitiveHeaders = !row.projectRedactSensitiveHeaders;
-      const sensitiveHeadersIncluded =
-        canRevealSensitiveHeaders && request.query.includeSensitive;
-
-      const headers = sensitiveHeadersIncluded
-        ? row.headers
-        : maskSensitiveHeaders(row.headers, row.redactedHeaderKeys);
-
       const rawBuffer = bodyRow?.rawBody ?? Buffer.alloc(0);
-      const bodyEncoding = row.isBinary ? ('base64' as const) : ('utf-8' as const);
-      const body = row.isBinary ? rawBuffer.toString('base64') : rawBuffer.toString('utf8');
 
       return reply.code(200).send({
         ok: true as const,
-        event: {
-          id: row.id,
-          projectId: row.projectId,
-          endpointId: row.endpointId,
-          endpointName: row.endpointName,
-          method: row.method,
-          path: row.path,
-          detectedEventType: row.detectedEventType,
-          contentType: row.contentType,
-          bodySize: row.bodySize,
-          isBinary: row.isBinary,
-          receivedAt: row.receivedAt.toISOString(),
-          query: row.query,
-          headers,
-          redactedHeaderKeys: row.redactedHeaderKeys,
-          sensitiveHeadersIncluded,
+        event: toEventDetailDto(row, rawBuffer, {
           canRevealSensitiveHeaders,
-          sourceIp: row.sourceIp,
-          bodySha256: row.bodySha256,
-          bodyEncoding,
-          body,
-        },
+          includeSensitive: request.query.includeSensitive,
+        }),
       });
     },
   );

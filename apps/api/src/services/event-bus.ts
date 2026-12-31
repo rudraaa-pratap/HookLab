@@ -1,4 +1,4 @@
-import { createPgClient } from '@hooklab/database';
+import { createPgClient, type Database, sql } from '@hooklab/database';
 import { NOTIFY_CHANNEL } from '@hooklab/shared';
 import type { FastifyBaseLogger } from 'fastify';
 import { z } from 'zod';
@@ -20,6 +20,26 @@ const notificationSchema = z.discriminatedUnion('type', [
 
 export type EventBusNotification = z.infer<typeof notificationSchema>;
 export type EventBusListener = (notification: EventBusNotification) => void;
+
+/**
+ * Emit a post-commit notification on `hooklab_events` without exposing payload data.
+ * Logs and swallows notification failures so primary request/replay flows still succeed.
+ */
+export async function emitEventBusNotification(
+  db: Database,
+  notification: EventBusNotification,
+  logger?: FastifyBaseLogger,
+): Promise<void> {
+  const notifyPayload = JSON.stringify(notification);
+  try {
+    await db.execute(sql`SELECT pg_notify(${NOTIFY_CHANNEL}, ${notifyPayload})`);
+  } catch (err) {
+    logger?.warn(
+      { err, type: notification.type, eventId: notification.eventId },
+      'Failed to emit EventBus notification',
+    );
+  }
+}
 
 export interface PgListenClient {
   connect(): Promise<void>;

@@ -316,6 +316,9 @@ describe('Auth, CSRF & Projects API integration', () => {
         eventsLast24h: number;
         activeEndpoints: number;
         revokedEndpoints: number;
+        totalAttempts: number;
+        succeededAttempts: number;
+        failedAttempts: number;
       };
       recentEvents: Array<{ detectedEventType: string | null; endpointName: string }>;
     };
@@ -324,6 +327,9 @@ describe('Auth, CSRF & Projects API integration', () => {
       eventsLast24h: 1,
       activeEndpoints: 1,
       revokedEndpoints: 1,
+      totalAttempts: 0,
+      succeededAttempts: 0,
+      failedAttempts: 0,
     });
     expect(overview.recentEvents).toHaveLength(2);
     expect(overview.recentEvents[0]?.detectedEventType).toBe('invoice.paid');

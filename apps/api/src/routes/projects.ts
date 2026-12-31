@@ -4,6 +4,7 @@ import {
   captureEndpoints,
   count,
   type Database,
+  deliveryAttempts,
   desc,
   eq,
   events,
@@ -62,6 +63,9 @@ const overviewResponseSchema = z.object({
     eventsLast24h: z.number().int(),
     activeEndpoints: z.number().int(),
     revokedEndpoints: z.number().int(),
+    totalAttempts: z.number().int(),
+    succeededAttempts: z.number().int(),
+    failedAttempts: z.number().int(),
   }),
   recentEvents: z.array(recentEventSummarySchema),
 });
@@ -222,40 +226,49 @@ export const projectRoutes: FastifyPluginAsyncZod<ProjectRouteOptions> = async (
 
       const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-      const [totalEventsRow, events24hRow, endpointRows, recentEventRows] = await Promise.all([
-        db
-          .select({ value: count() })
-          .from(events)
-          .where(eq(events.projectId, owned.id)),
-        db
-          .select({ value: count() })
-          .from(events)
-          .where(and(eq(events.projectId, owned.id), gte(events.receivedAt, since24h))),
-        db
-          .select({
-            isActive: captureEndpoints.isActive,
-            value: count(),
-          })
-          .from(captureEndpoints)
-          .where(eq(captureEndpoints.projectId, owned.id))
-          .groupBy(captureEndpoints.isActive),
-        db
-          .select({
-            id: events.id,
-            endpointId: events.endpointId,
-            endpointName: captureEndpoints.name,
-            method: events.method,
-            path: events.path,
-            detectedEventType: events.detectedEventType,
-            bodySize: events.bodySize,
-            receivedAt: events.receivedAt,
-          })
-          .from(events)
-          .innerJoin(captureEndpoints, eq(events.endpointId, captureEndpoints.id))
-          .where(eq(events.projectId, owned.id))
-          .orderBy(desc(events.receivedAt), desc(events.id))
-          .limit(10),
-      ]);
+      const [totalEventsRow, events24hRow, endpointRows, attemptRows, recentEventRows] =
+        await Promise.all([
+          db
+            .select({ value: count() })
+            .from(events)
+            .where(eq(events.projectId, owned.id)),
+          db
+            .select({ value: count() })
+            .from(events)
+            .where(and(eq(events.projectId, owned.id), gte(events.receivedAt, since24h))),
+          db
+            .select({
+              isActive: captureEndpoints.isActive,
+              value: count(),
+            })
+            .from(captureEndpoints)
+            .where(eq(captureEndpoints.projectId, owned.id))
+            .groupBy(captureEndpoints.isActive),
+          db
+            .select({
+              status: deliveryAttempts.status,
+              value: count(),
+            })
+            .from(deliveryAttempts)
+            .where(eq(deliveryAttempts.projectId, owned.id))
+            .groupBy(deliveryAttempts.status),
+          db
+            .select({
+              id: events.id,
+              endpointId: events.endpointId,
+              endpointName: captureEndpoints.name,
+              method: events.method,
+              path: events.path,
+              detectedEventType: events.detectedEventType,
+              bodySize: events.bodySize,
+              receivedAt: events.receivedAt,
+            })
+            .from(events)
+            .innerJoin(captureEndpoints, eq(events.endpointId, captureEndpoints.id))
+            .where(eq(events.projectId, owned.id))
+            .orderBy(desc(events.receivedAt), desc(events.id))
+            .limit(10),
+        ]);
 
       let activeEndpoints = 0;
       let revokedEndpoints = 0;
@@ -267,6 +280,20 @@ export const projectRoutes: FastifyPluginAsyncZod<ProjectRouteOptions> = async (
         }
       }
 
+      let succeededAttempts = 0;
+      let failedAttempts = 0;
+      let pendingAttempts = 0;
+      for (const row of attemptRows) {
+        if (row.status === 'succeeded') {
+          succeededAttempts = Number(row.value);
+        } else if (row.status === 'failed') {
+          failedAttempts = Number(row.value);
+        } else if (row.status === 'pending') {
+          pendingAttempts = Number(row.value);
+        }
+      }
+      const totalAttempts = succeededAttempts + failedAttempts + pendingAttempts;
+
       return reply.code(200).send({
         ok: true as const,
         project: toProjectDto(owned),
@@ -275,6 +302,9 @@ export const projectRoutes: FastifyPluginAsyncZod<ProjectRouteOptions> = async (
           eventsLast24h: Number(events24hRow[0]?.value ?? 0),
           activeEndpoints,
           revokedEndpoints,
+          totalAttempts,
+          succeededAttempts,
+          failedAttempts,
         },
         recentEvents: recentEventRows.map((row) => ({
           id: row.id,
