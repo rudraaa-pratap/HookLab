@@ -15,6 +15,13 @@
       "when": 1798639457391,
       "tag": "0001_brown_wildside",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798735289333,
+      "tag": "0002_huge_the_order",
+      "breakpoints": true
     }
   ]
 }

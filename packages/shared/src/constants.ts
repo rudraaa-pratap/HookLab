@@ -10,6 +10,20 @@ export const REPLAY_POLICY_MODES = ['local', 'strict'] as const;
 
 export type ReplayPolicyMode = (typeof REPLAY_POLICY_MODES)[number];
 
+export const DELIVERY_ATTEMPT_STATUSES = ['pending', 'succeeded', 'failed'] as const;
+
+export type DeliveryAttemptStatus = (typeof DELIVERY_ATTEMPT_STATUSES)[number];
+
+export const REPLAY_ERROR_CATEGORIES = [
+  'ssrf_blocked',
+  'timeout',
+  'network_error',
+  'http_error',
+  'invalid_url',
+] as const;
+
+export type ReplayErrorCategory = (typeof REPLAY_ERROR_CATEGORIES)[number];
+
 export const DEFAULT_EVENT_BODY_MAX_BYTES = 1_048_576; // 1 MiB
 export const BODY_PREVIEW_MAX_BYTES = 4_096; // 4 KiB
 export const RESPONSE_PREVIEW_MAX_BYTES = 65_536; // 64 KiB
