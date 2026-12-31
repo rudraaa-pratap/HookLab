@@ -1,0 +1,681 @@
+'use client';
+
+import { ALLOWED_INGEST_METHODS } from '@hooklab/shared';
+import {
+  AlertCircle,
+  ArrowDownUp,
+  Inbox,
+  Pause,
+  Play,
+  RefreshCw,
+  Search,
+  Terminal,
+  X,
+} from 'lucide-react';
+import Link from 'next/link';
+import * as React from 'react';
+import { EventInspector } from '@/components/events/event-inspector';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { CopyButton } from '@/components/ui/copy-button';
+import { Input } from '@/components/ui/input';
+import { MethodBadge } from '@/components/ui/method-badge';
+import { StatusDot, type StatusTone } from '@/components/ui/status-dot';
+import { useEventStream, type StreamConnectionState } from '@/hooks/use-event-stream';
+import { ApiClientError, apiRequest } from '@/lib/api-client';
+import { formatBytes, formatExactTime, formatRelativeTime } from '@/lib/format';
+import type {
+  EndpointDto,
+  EventDetailDto,
+  EventSummaryDto,
+  ListEventsResponse,
+  ProjectDto,
+} from '@/lib/types';
+import { cn } from '@/lib/utils';
+
+interface EventsWorkspaceProps {
+  project: ProjectDto;
+  endpoints: EndpointDto[];
+  initialEvents: EventSummaryDto[];
+  initialNextCursor: string | null;
+  initialHasMore: boolean;
+  initialSelectedEventId: string | null;
+  initialEventDetail: EventDetailDto | null;
+  initialFilters: {
+    endpointId: string;
+    method: string;
+    q: string;
+    sort: 'newest' | 'oldest';
+  };
+}
+
+function streamBadgeMeta(state: StreamConnectionState): {
+  label: string;
+  tone: StatusTone;
+  pulse: boolean;
+} {
+  switch (state) {
+    case 'live':
+      return { label: 'Live', tone: 'live', pulse: true };
+    case 'connecting':
+      return { label: 'Connecting', tone: 'warning', pulse: true };
+    case 'reconnecting':
+      return { label: 'Reconnecting', tone: 'warning', pulse: true };
+    case 'paused':
+      return { label: 'Paused', tone: 'muted', pulse: false };
+  }
+}
+
+export function EventsWorkspace({
+  project,
+  endpoints,
+  initialEvents,
+  initialNextCursor,
+  initialHasMore,
+  initialSelectedEventId,
+  initialEventDetail,
+  initialFilters,
+}: EventsWorkspaceProps) {
+  const [events, setEvents] = React.useState<EventSummaryDto[]>(initialEvents);
+  const [nextCursor, setNextCursor] = React.useState<string | null>(initialNextCursor);
+  const [hasMore, setHasMore] = React.useState(initialHasMore);
+  const [listLoading, setListLoading] = React.useState(false);
+  const [loadingMore, setLoadingMore] = React.useState(false);
+  const [listError, setListError] = React.useState<string | null>(null);
+
+  const [endpointFilter, setEndpointFilter] = React.useState(initialFilters.endpointId);
+  const [methodFilter, setMethodFilter] = React.useState(initialFilters.method);
+  const [searchInput, setSearchInput] = React.useState(initialFilters.q);
+  const [debouncedQuery, setDebouncedQuery] = React.useState(initialFilters.q);
+  const [sort, setSort] = React.useState<'newest' | 'oldest'>(initialFilters.sort);
+
+  const [selectedEventId, setSelectedEventId] = React.useState<string | null>(
+    initialSelectedEventId,
+  );
+  const [selectedDetail, setSelectedDetail] = React.useState<EventDetailDto | null>(
+    initialEventDetail,
+  );
+  const [detailLoading, setDetailLoading] = React.useState(false);
+  const [detailError, setDetailError] = React.useState<string | null>(null);
+  const [includeSensitive, setIncludeSensitive] = React.useState(false);
+  const [mobileShowInspector, setMobileShowInspector] = React.useState(
+    Boolean(initialSelectedEventId),
+  );
+
+  const [streamEnabled, setStreamEnabled] = React.useState(true);
+  const [recentIds, setRecentIds] = React.useState<Record<string, boolean>>({});
+  const searchInputRef = React.useRef<HTMLInputElement | null>(null);
+  const hasMountedFiltersRef = React.useRef(false);
+
+  // Sync when project changes via SSR refresh
+  React.useEffect(() => {
+    setEvents(initialEvents);
+    setNextCursor(initialNextCursor);
+    setHasMore(initialHasMore);
+    setSelectedEventId(initialSelectedEventId);
+    setSelectedDetail(initialEventDetail);
+    setIncludeSensitive(false);
+    setListError(null);
+    setDetailError(null);
+  }, [
+    project.id,
+    initialEvents,
+    initialNextCursor,
+    initialHasMore,
+    initialSelectedEventId,
+    initialEventDetail,
+  ]);
+
+  // Debounce search input
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(searchInput.trim());
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  const buildFilterParams = React.useCallback(
+    (cursor?: string | null) => {
+      const params = new URLSearchParams();
+      params.set('limit', '50');
+      params.set('sort', sort);
+      if (endpointFilter) {
+        params.set('endpointId', endpointFilter);
+      }
+      if (methodFilter) {
+        params.set('method', methodFilter);
+      }
+      if (debouncedQuery) {
+        params.set('q', debouncedQuery);
+      }
+      if (cursor) {
+        params.set('cursor', cursor);
+      }
+      return params;
+    },
+    [sort, endpointFilter, methodFilter, debouncedQuery],
+  );
+
+  const fetchEventsList = React.useCallback(
+    async (options: { cursor?: string | null; append?: boolean; silent?: boolean } = {}) => {
+      const { cursor = null, append = false, silent = false } = options;
+      if (append) {
+        setLoadingMore(true);
+      } else if (!silent) {
+        setListLoading(true);
+      }
+      setListError(null);
+
+      try {
+        const params = buildFilterParams(cursor);
+        const data = await apiRequest<ListEventsResponse>(
+          `/api/v1/projects/${project.id}/events?${params.toString()}`,
+        );
+
+        if (append) {
+          setEvents((prev) => {
+            const seen = new Set(prev.map((item) => item.id));
+            const next = [...prev];
+            for (const item of data.events) {
+              if (!seen.has(item.id)) {
+                next.push(item);
+              }
+            }
+            return next;
+          });
+          setNextCursor(data.nextCursor);
+          setHasMore(data.hasMore);
+        } else if (silent) {
+          setEvents((prev) => {
+            const existingIds = new Set(prev.map((item) => item.id));
+            const freshIds: Record<string, boolean> = {};
+            for (const item of data.events) {
+              if (!existingIds.has(item.id)) {
+                freshIds[item.id] = true;
+              }
+            }
+            if (Object.keys(freshIds).length > 0) {
+              setRecentIds((curr) => ({ ...curr, ...freshIds }));
+              window.setTimeout(() => {
+                setRecentIds((curr) => {
+                  const copy = { ...curr };
+                  for (const key of Object.keys(freshIds)) {
+                    delete copy[key];
+                  }
+                  return copy;
+                });
+              }, 2400);
+            }
+            return data.events;
+          });
+          setNextCursor(data.nextCursor);
+          setHasMore(data.hasMore);
+        } else {
+          setEvents(data.events);
+          setNextCursor(data.nextCursor);
+          setHasMore(data.hasMore);
+        }
+      } catch (err) {
+        setListError(err instanceof ApiClientError ? err.message : 'Failed to load events.');
+      } finally {
+        setListLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [buildFilterParams, project.id],
+  );
+
+  // Refetch list when filters or sort change after mount
+  React.useEffect(() => {
+    if (!hasMountedFiltersRef.current) {
+      hasMountedFiltersRef.current = true;
+      return;
+    }
+    void fetchEventsList();
+  }, [fetchEventsList]);
+
+  // Sync URL query params cleanly without triggering RSC reload
+  React.useEffect(() => {
+    const params = new URLSearchParams();
+    if (selectedEventId) {
+      params.set('eventId', selectedEventId);
+    }
+    if (endpointFilter) {
+      params.set('endpointId', endpointFilter);
+    }
+    if (methodFilter) {
+      params.set('method', methodFilter);
+    }
+    if (debouncedQuery) {
+      params.set('q', debouncedQuery);
+    }
+    if (sort !== 'newest') {
+      params.set('sort', sort);
+    }
+    const queryString = params.toString();
+    const targetUrl = queryString ? `/events?${queryString}` : '/events';
+    window.history.replaceState(null, '', targetUrl);
+  }, [selectedEventId, endpointFilter, methodFilter, debouncedQuery, sort]);
+
+  // Fetch selected event detail whenever selection or sensitive toggle changes
+  React.useEffect(() => {
+    if (!selectedEventId) {
+      setSelectedDetail(null);
+      setDetailError(null);
+      return;
+    }
+
+    if (
+      selectedDetail &&
+      selectedDetail.id === selectedEventId &&
+      selectedDetail.sensitiveHeadersIncluded === includeSensitive
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    setDetailLoading(true);
+    setDetailError(null);
+
+    const qs = includeSensitive ? '?includeSensitive=true' : '';
+    apiRequest<{ ok: true; event: EventDetailDto }>(`/api/v1/events/${selectedEventId}${qs}`)
+      .then((data) => {
+        if (!cancelled) {
+          setSelectedDetail(data.event);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setDetailError(
+            err instanceof ApiClientError ? err.message : 'Unable to load event details.',
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setDetailLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedEventId, includeSensitive, selectedDetail]);
+
+  const handleSelectEvent = React.useCallback((eventId: string) => {
+    setSelectedEventId(eventId);
+    setIncludeSensitive(false);
+    setMobileShowInspector(true);
+  }, []);
+
+  // Keyboard shortcuts: / focuses search, j/k or ArrowDown/ArrowUp navigate events
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (event.key === '/' && !isTyping && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
+      if (isTyping || events.length === 0) {
+        return;
+      }
+
+      if (event.key === 'ArrowDown' || event.key === 'j') {
+        event.preventDefault();
+        const idx = events.findIndex((item) => item.id === selectedEventId);
+        const nextIdx = idx === -1 ? 0 : Math.min(events.length - 1, idx + 1);
+        const nextEvent = events[nextIdx];
+        if (nextEvent) {
+          handleSelectEvent(nextEvent.id);
+        }
+      } else if (event.key === 'ArrowUp' || event.key === 'k') {
+        event.preventDefault();
+        const idx = events.findIndex((item) => item.id === selectedEventId);
+        const prevIdx = idx <= 0 ? 0 : idx - 1;
+        const prevEvent = events[prevIdx];
+        if (prevEvent) {
+          handleSelectEvent(prevEvent.id);
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [events, selectedEventId, handleSelectEvent]);
+
+  const { status: streamStatus } = useEventStream({
+    projectId: project.id,
+    enabled: streamEnabled,
+    onEventCreated: () => {
+      if (sort === 'newest') {
+        void fetchEventsList({ silent: true });
+      }
+    },
+  });
+
+  const handleDeleteEvent = async (eventId: string) => {
+    await apiRequest(`/api/v1/events/${eventId}`, { method: 'DELETE' });
+    setEvents((prev) => {
+      const idx = prev.findIndex((item) => item.id === eventId);
+      const remaining = prev.filter((item) => item.id !== eventId);
+      if (selectedEventId === eventId) {
+        const nextCandidate = remaining[idx] ?? remaining[idx - 1] ?? null;
+        setSelectedEventId(nextCandidate?.id ?? null);
+        if (!nextCandidate) {
+          setSelectedDetail(null);
+          setMobileShowInspector(false);
+        }
+      }
+      return remaining;
+    });
+  };
+
+  const activeFiltersCount =
+    (endpointFilter ? 1 : 0) + (methodFilter ? 1 : 0) + (debouncedQuery ? 1 : 0);
+
+  const firstActiveEndpoint = endpoints.find((ep) => ep.isActive && ep.captureUrl);
+  const streamMeta = streamBadgeMeta(streamStatus);
+
+  return (
+    <div className="flex min-h-[calc(100vh-3.25rem)] flex-col md:h-screen">
+      {/* Top Filter & Stream Bar */}
+      <div className="border-b border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-3 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-base font-semibold tracking-tight text-[var(--fg)]">Events</h1>
+            <Badge>{project.name}</Badge>
+            <button
+              type="button"
+              onClick={() => setStreamEnabled((prev) => !prev)}
+              title={streamEnabled ? 'Pause live updates' : 'Resume live updates'}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--fg-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--fg)]"
+            >
+              <StatusDot tone={streamMeta.tone} pulse={streamMeta.pulse} />
+              <span>{streamMeta.label}</span>
+              {streamEnabled ? (
+                <Pause className="ml-0.5 h-2.5 w-2.5 text-[var(--fg-muted)]" />
+              ) : (
+                <Play className="ml-0.5 h-2.5 w-2.5 text-emerald-400" />
+              )}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-56 md:w-64">
+              <Search className="pointer-events-none absolute top-2 left-2.5 h-4 w-4 text-[var(--fg-muted)]" />
+              <Input
+                ref={searchInputRef}
+                type="text"
+                placeholder="Search payload, type, UUID... (/)"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                className="pr-7 pl-8 text-xs"
+                aria-label="Search events"
+              />
+              {searchInput ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchInput('')}
+                  aria-label="Clear search"
+                  className="absolute top-2 right-2 text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : null}
+            </div>
+
+            <select
+              aria-label="Filter by endpoint"
+              value={endpointFilter}
+              onChange={(e) => setEndpointFilter(e.target.value)}
+              className="h-8 max-w-[160px] rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-xs text-[var(--fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+            >
+              <option value="">All endpoints</option>
+              {endpoints.map((ep) => (
+                <option key={ep.id} value={ep.id}>
+                  {ep.name}
+                  {!ep.isActive ? ' (revoked)' : ''}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter by HTTP method"
+              value={methodFilter}
+              onChange={(e) => setMethodFilter(e.target.value)}
+              className="h-8 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 font-mono text-xs text-[var(--fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+            >
+              <option value="">All methods</option>
+              {ALLOWED_INGEST_METHODS.map((method) => (
+                <option key={method} value={method}>
+                  {method}
+                </option>
+              ))}
+            </select>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="h-8"
+              onClick={() => setSort((prev) => (prev === 'newest' ? 'oldest' : 'newest'))}
+              title="Toggle sort order"
+            >
+              <ArrowDownUp className="h-3.5 w-3.5" />
+              <span>{sort === 'newest' ? 'Newest' : 'Oldest'}</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => void fetchEventsList()}
+              disabled={listLoading}
+              aria-label="Refresh events"
+              title="Refresh events"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', listLoading && 'animate-spin')} />
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Master-Detail Split Pane */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[380px_minmax(0,1fr)] xl:grid-cols-[420px_minmax(0,1fr)]">
+        {/* Left Pane: Event List */}
+        <section
+          aria-label="Event inbox"
+          className={cn(
+            'flex min-h-0 flex-col border-r border-[var(--border)] bg-[var(--bg-sidebar)]',
+            mobileShowInspector ? 'hidden lg:flex' : 'flex',
+          )}
+        >
+          {listError ? (
+            <div className="m-3 flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{listError}</span>
+            </div>
+          ) : null}
+
+          <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-2 text-[11px] text-[var(--fg-muted)]">
+            <span className="font-mono tabular-nums">
+              {events.length} {events.length === 1 ? 'event' : 'events'}
+              {hasMore ? '+' : ''}
+            </span>
+            <span className="hidden font-mono sm:inline">j / k to navigate</span>
+          </div>
+
+          <div className="flex-1 overflow-y-auto">
+            {listLoading && events.length === 0 ? (
+              <div className="space-y-2 p-3">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="h-14 animate-pulse rounded-md border border-[var(--border)] bg-[var(--bg-muted)]/40"
+                  />
+                ))}
+              </div>
+            ) : events.length === 0 ? (
+              <div className="flex flex-col items-center justify-center px-5 py-12 text-center">
+                <span className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg-muted)] text-[var(--fg-muted)]">
+                  <Inbox className="h-4 w-4" />
+                </span>
+                <p className="mt-3 text-sm font-medium text-[var(--fg)]">
+                  {activeFiltersCount > 0 ? 'No matching events' : 'No events captured yet'}
+                </p>
+                <p className="mt-1 max-w-xs text-xs leading-relaxed text-[var(--fg-muted)]">
+                  {activeFiltersCount > 0
+                    ? 'Try clearing one or more filters to view all deliveries.'
+                    : firstActiveEndpoint?.captureUrl
+                      ? 'Send a webhook to your active endpoint below and watch it appear live.'
+                      : 'Create a capture endpoint to begin inspecting incoming webhooks.'}
+                </p>
+
+                {activeFiltersCount > 0 ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    className="mt-4"
+                    onClick={() => {
+                      setEndpointFilter('');
+                      setMethodFilter('');
+                      setSearchInput('');
+                      setDebouncedQuery('');
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                ) : firstActiveEndpoint?.captureUrl ? (
+                  <div className="mt-5 w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3 text-left">
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--fg-muted)]">
+                        <Terminal className="h-3 w-3 text-emerald-400" />
+                        <span>{firstActiveEndpoint.name}</span>
+                      </span>
+                      <CopyButton
+                        value={`curl -X POST "${firstActiveEndpoint.captureUrl}" -H "Content-Type: application/json" -d '{"event":"order.created","id":"ord_123"}'`}
+                        label="Copy"
+                        variant="ghost"
+                      />
+                    </div>
+                    <pre className="overflow-x-auto font-mono text-[10px] leading-relaxed text-[var(--fg-muted)]">
+                      {`curl -X POST "${firstActiveEndpoint.captureUrl}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"event":"order.created","id":"ord_123"}'`}
+                    </pre>
+                  </div>
+                ) : (
+                  <Button asChild size="xs" className="mt-4">
+                    <Link href="/endpoints">Create Endpoint</Link>
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <ul className="divide-y divide-[var(--border)]">
+                {events.map((item) => {
+                  const selected = item.id === selectedEventId;
+                  const isFresh = Boolean(recentIds[item.id]);
+
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectEvent(item.id)}
+                        className={cn(
+                          'relative flex w-full items-start justify-between gap-2.5 px-4 py-3 text-left transition-colors',
+                          selected ? 'bg-[var(--bg-subtle)]' : 'hover:bg-[var(--bg-muted)]/60',
+                          isFresh && 'animate-fade-in bg-emerald-500/[0.06]',
+                        )}
+                      >
+                        {selected ? (
+                          <span
+                            aria-hidden="true"
+                            className="absolute top-0 bottom-0 left-0 w-[2px] bg-emerald-400"
+                          />
+                        ) : null}
+
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center gap-2">
+                            <MethodBadge method={item.method} compact />
+                            <span
+                              className={cn(
+                                'truncate text-[13px] font-medium',
+                                selected ? 'text-[var(--fg)]' : 'text-[var(--fg-secondary)]',
+                              )}
+                            >
+                              {item.detectedEventType ?? item.path}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 font-mono text-[11px] text-[var(--fg-muted)]">
+                            <span className="truncate">{item.endpointName}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="shrink-0">{item.id.slice(0, 8)}</span>
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 text-right font-mono text-[11px] tabular-nums">
+                          <div
+                            className="text-[var(--fg-secondary)]"
+                            title={formatExactTime(item.receivedAt)}
+                          >
+                            {formatRelativeTime(item.receivedAt)}
+                          </div>
+                          <div className="mt-0.5 text-[var(--fg-muted)]">
+                            {formatBytes(item.bodySize)}
+                          </div>
+                        </div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {hasMore && nextCursor ? (
+              <div className="border-t border-[var(--border)] p-3 text-center">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  className="w-full"
+                  disabled={loadingMore}
+                  onClick={() => void fetchEventsList({ cursor: nextCursor, append: true })}
+                >
+                  {loadingMore ? 'Loading older events...' : 'Load older events'}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        </section>
+
+        {/* Right Pane: Event Inspector */}
+        <section
+          aria-label="Event inspector"
+          className={cn(
+            'min-h-0 bg-[var(--bg)]',
+            mobileShowInspector ? 'flex flex-col' : 'hidden lg:flex lg:flex-col',
+          )}
+        >
+          <EventInspector
+            event={selectedDetail}
+            loading={detailLoading}
+            error={detailError}
+            includeSensitive={includeSensitive}
+            onToggleIncludeSensitive={() => setIncludeSensitive((prev) => !prev)}
+            onDelete={handleDeleteEvent}
+            onBack={() => setMobileShowInspector(false)}
+            standaloneHref={selectedEventId ? `/events/${selectedEventId}` : undefined}
+          />
+        </section>
+      </div>
+    </div>
+  );
+}
