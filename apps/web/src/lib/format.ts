@@ -1,4 +1,5 @@
-import type { EventDetailDto } from '@/lib/types';
+import { HOP_BY_HOP_HEADERS, type ReplayMethod } from '@hooklab/shared';
+import type { EventDetailDto, HeaderOrQueryValue } from '@/lib/types';
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) {
@@ -88,7 +89,10 @@ export function tryParseJson(raw: string): { ok: true; value: unknown } | { ok: 
   }
 }
 
-function decodeBase64Bytes(base64: string, maxBytes: number): { bytes: Uint8Array; totalBytes: number } {
+function decodeBase64Bytes(
+  base64: string,
+  maxBytes: number,
+): { bytes: Uint8Array; totalBytes: number } {
   if (!base64) {
     return { bytes: new Uint8Array(0), totalBytes: 0 };
   }
@@ -192,6 +196,92 @@ export function buildEventCurlCommand(event: EventDetailDto): string {
 
   if (event.body.length > 0 && !event.isBinary && event.method !== 'GET') {
     parts.push(`--data-raw '${shellEscapeSingleQuotes(event.body)}'`);
+  }
+
+  return parts.join(' \\\n  ');
+}
+
+export interface ReplayCurlHeader {
+  key: string;
+  value: string;
+  enabled?: boolean;
+}
+
+export interface BuildReplayCurlOptions {
+  destinationUrl: string;
+  method: ReplayMethod;
+  headers: ReplayCurlHeader[] | Record<string, HeaderOrQueryValue>;
+  body: string;
+  bodyEncoding?: 'utf-8' | 'base64';
+  eventId?: string;
+  includeReplayHeaders?: boolean;
+}
+
+const HOP_BY_HOP_HEADER_SET: ReadonlySet<string> = new Set(HOP_BY_HOP_HEADERS);
+
+export function buildReplayCurlCommand(options: BuildReplayCurlOptions): string {
+  const targetUrl = options.destinationUrl.trim() || 'https://example.com/webhook';
+  const parts: string[] = [`curl -X ${options.method}`, `'${shellEscapeSingleQuotes(targetUrl)}'`];
+
+  const headerPairs: Array<[string, string]> = [];
+  if (Array.isArray(options.headers)) {
+    for (const row of options.headers) {
+      if (row.enabled === false) {
+        continue;
+      }
+      const key = row.key.trim();
+      if (!key) {
+        continue;
+      }
+      const lower = key.toLowerCase();
+      if (
+        HOP_BY_HOP_HEADER_SET.has(lower) ||
+        lower === 'x-hooklab-replay' ||
+        lower === 'x-hooklab-event-id'
+      ) {
+        continue;
+      }
+      headerPairs.push([key, row.value]);
+    }
+  } else {
+    for (const [rawKey, rawVal] of Object.entries(options.headers)) {
+      const key = rawKey.trim();
+      if (!key) {
+        continue;
+      }
+      const lower = key.toLowerCase();
+      if (
+        HOP_BY_HOP_HEADER_SET.has(lower) ||
+        lower === 'x-hooklab-replay' ||
+        lower === 'x-hooklab-event-id'
+      ) {
+        continue;
+      }
+      const values = Array.isArray(rawVal) ? rawVal : [rawVal];
+      for (const value of values) {
+        headerPairs.push([key, value]);
+      }
+    }
+  }
+
+  for (const [key, value] of headerPairs) {
+    parts.push(`-H '${shellEscapeSingleQuotes(`${key}: ${value}`)}'`);
+  }
+
+  if (options.includeReplayHeaders !== false) {
+    parts.push(`-H 'x-hooklab-replay: true'`);
+    if (options.eventId) {
+      parts.push(`-H 'x-hooklab-event-id: ${shellEscapeSingleQuotes(options.eventId)}'`);
+    }
+  }
+
+  if (options.method !== 'GET' && options.body.length > 0) {
+    if (options.bodyEncoding === 'base64') {
+      const singleLineBase64 = options.body.replace(/\s+/g, '');
+      const cmd = parts.join(' \\\n  ');
+      return `printf '%s' '${shellEscapeSingleQuotes(singleLineBase64)}' | base64 -d | ${cmd} \\\n  --data-binary @-`;
+    }
+    parts.push(`--data-raw '${shellEscapeSingleQuotes(options.body)}'`);
   }
 
   return parts.join(' \\\n  ');

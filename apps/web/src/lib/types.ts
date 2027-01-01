@@ -1,3 +1,10 @@
+import type {
+  DeliveryAttemptStatus,
+  ReplayErrorCategory,
+  ReplayMethod,
+  ReplayPolicyMode,
+} from '@hooklab/shared';
+
 export interface UserDto {
   id: string;
   email: string;
@@ -30,6 +37,9 @@ export interface OverviewMetrics {
   eventsLast24h: number;
   activeEndpoints: number;
   revokedEndpoints: number;
+  totalAttempts?: number;
+  succeededAttempts?: number;
+  failedAttempts?: number;
 }
 
 export interface RecentEventSummary {
@@ -90,4 +100,58 @@ export interface ListEventsResponse {
   events: EventSummaryDto[];
   nextCursor: string | null;
   hasMore: boolean;
+}
+
+export interface DeliveryAttemptDto {
+  id: string;
+  eventId: string;
+  projectId: string;
+  destinationUrlRedacted: string;
+  requestMethod: string;
+  requestHeaders: Record<string, HeaderOrQueryValue>;
+  requestBodySize: number;
+  status: DeliveryAttemptStatus;
+  httpStatus: number | null;
+  responseHeaders: Record<string, HeaderOrQueryValue> | null;
+  responseBodyPreview: string | null;
+  durationMs: number | null;
+  errorCategory: ReplayErrorCategory | null;
+  errorMessage: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface ReplayEventRequest {
+  destinationUrl: string;
+  method?: ReplayMethod;
+  headers?: Record<string, HeaderOrQueryValue>;
+  body?: string | null;
+  bodyEncoding?: 'utf-8' | 'base64';
+  timeoutMs?: number;
+}
+
+export interface ReplayEventResponse {
+  ok: true;
+  attempt: DeliveryAttemptDto;
+  responseTruncated: boolean;
+}
+
+export interface ListAttemptsResponse {
+  ok: true;
+  attempts: DeliveryAttemptDto[];
+  replayPolicyMode: ReplayPolicyMode;
+}
+
+export interface DuplicateEventRequest {
+  method?: string;
+  path?: string;
+  query?: Record<string, HeaderOrQueryValue>;
+  headers?: Record<string, HeaderOrQueryValue>;
+  body?: string | null;
+  bodyEncoding?: 'utf-8' | 'base64';
+}
+
+export interface DuplicateEventResponse {
+  ok: true;
+  event: EventDetailDto;
 }
