@@ -2,30 +2,35 @@
 
 import { ALLOWED_INGEST_METHODS, type ReplayPolicyMode } from '@hooklab/shared';
 import {
-  AlertCircle,
   ArrowDownUp,
   Calendar,
+  HelpCircle,
   Inbox,
+  Keyboard,
   Pause,
   Play,
+  Plus,
   RefreshCw,
   Search,
   Terminal,
   X,
 } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import * as React from 'react';
+import { CreateEndpointDialog } from '@/components/endpoints/create-endpoint-dialog';
+import { ZeroEndpointOnboarding } from '@/components/endpoints/zero-endpoint-onboarding';
 import { EventInspector } from '@/components/events/event-inspector';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
+import { Dialog } from '@/components/ui/dialog';
 import { Dropdown } from '@/components/ui/dropdown';
+import { ErrorBanner } from '@/components/ui/error-banner';
 import { Input } from '@/components/ui/input';
 import { MethodBadge } from '@/components/ui/method-badge';
 import { StatusDot, type StatusTone } from '@/components/ui/status-dot';
 import { useEventStream, type StreamConnectionState } from '@/hooks/use-event-stream';
-import { ApiClientError, apiRequest, duplicateEvent, listEventAttempts } from '@/lib/api-client';
+import { apiRequest, duplicateEvent, listEventAttempts } from '@/lib/api-client';
 import { formatBytes, formatExactTime, formatRelativeTime } from '@/lib/format';
 import type {
   DeliveryAttemptDto,
@@ -107,12 +112,16 @@ export function EventsWorkspace({
   initialFilters,
 }: EventsWorkspaceProps) {
   const router = useRouter();
+  const [endpointsList, setEndpointsList] = React.useState<EndpointDto[]>(endpoints);
+  const [createEndpointOpen, setCreateEndpointOpen] = React.useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = React.useState(false);
+
   const [events, setEvents] = React.useState<EventSummaryDto[]>(initialEvents);
   const [nextCursor, setNextCursor] = React.useState<string | null>(initialNextCursor);
   const [hasMore, setHasMore] = React.useState(initialHasMore);
   const [listLoading, setListLoading] = React.useState(false);
   const [loadingMore, setLoadingMore] = React.useState(false);
-  const [listError, setListError] = React.useState<string | null>(null);
+  const [listError, setListError] = React.useState<unknown>(null);
 
   const [endpointFilter, setEndpointFilter] = React.useState(initialFilters.endpointId);
   const [methodFilter, setMethodFilter] = React.useState(initialFilters.method);
@@ -138,10 +147,10 @@ export function EventsWorkspace({
     initialEventDetail,
   );
   const [detailLoading, setDetailLoading] = React.useState(false);
-  const [detailError, setDetailError] = React.useState<string | null>(null);
+  const [detailError, setDetailError] = React.useState<unknown>(null);
   const [attempts, setAttempts] = React.useState<DeliveryAttemptDto[]>(initialAttempts);
   const [attemptsLoading, setAttemptsLoading] = React.useState(false);
-  const [attemptsError, setAttemptsError] = React.useState<string | null>(null);
+  const [attemptsError, setAttemptsError] = React.useState<unknown>(null);
   const [policyMode, setPolicyMode] = React.useState<ReplayPolicyMode | null>(initialPolicyMode);
   const [includeSensitive, setIncludeSensitive] = React.useState(false);
   const [mobileShowInspector, setMobileShowInspector] = React.useState(
@@ -159,6 +168,7 @@ export function EventsWorkspace({
 
   // Sync when project changes via SSR refresh
   React.useEffect(() => {
+    setEndpointsList(endpoints);
     setEvents(initialEvents);
     setNextCursor(initialNextCursor);
     setHasMore(initialHasMore);
@@ -173,6 +183,7 @@ export function EventsWorkspace({
     setAttemptsError(null);
   }, [
     project.id,
+    endpoints,
     initialEvents,
     initialNextCursor,
     initialHasMore,
@@ -287,7 +298,7 @@ export function EventsWorkspace({
           setHasMore(data.hasMore);
         }
       } catch (err) {
-        setListError(err instanceof ApiClientError ? err.message : 'Failed to load events.');
+        setListError(err);
       } finally {
         setListLoading(false);
         setLoadingMore(false);
@@ -363,9 +374,7 @@ export function EventsWorkspace({
       })
       .catch((err) => {
         if (!cancelled) {
-          setDetailError(
-            err instanceof ApiClientError ? err.message : 'Unable to load event details.',
-          );
+          setDetailError(err);
         }
       })
       .finally(() => {
@@ -390,9 +399,7 @@ export function EventsWorkspace({
         setAttempts(data.attempts);
         setPolicyMode(data.replayPolicyMode);
       } catch (err) {
-        setAttemptsError(
-          err instanceof ApiClientError ? err.message : 'Unable to load delivery attempts.',
-        );
+        setAttemptsError(err);
       } finally {
         setAttemptsLoading(false);
       }
@@ -427,9 +434,7 @@ export function EventsWorkspace({
       .catch((err) => {
         if (!cancelled) {
           setAttempts([]);
-          setAttemptsError(
-            err instanceof ApiClientError ? err.message : 'Unable to load delivery attempts.',
-          );
+          setAttemptsError(err);
         }
       })
       .finally(() => {
@@ -449,7 +454,7 @@ export function EventsWorkspace({
     setMobileShowInspector(true);
   }, []);
 
-  // Keyboard shortcuts: / focuses search, j/k or ArrowDown/ArrowUp navigate events, Enter opens permalink, r opens replay
+  // Keyboard shortcuts: ? toggles help, / focuses search, j/k or ArrowDown/ArrowUp navigate events, Enter opens permalink, r opens replay
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -460,13 +465,24 @@ export function EventsWorkspace({
           target.tagName === 'SELECT' ||
           target.isContentEditable);
 
+      if (event.key === 'Escape' && target === searchInputRef.current) {
+        searchInputRef.current?.blur();
+        return;
+      }
+
+      if (event.key === '?' && !isTyping && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+        return;
+      }
+
       if (event.key === '/' && !isTyping && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
         searchInputRef.current?.focus();
         return;
       }
 
-      if (isTyping || events.length === 0) {
+      if (isTyping || shortcutsOpen || createEndpointOpen || events.length === 0) {
         return;
       }
 
@@ -509,7 +525,7 @@ export function EventsWorkspace({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [events, selectedEventId, handleSelectEvent, router]);
+  }, [events, selectedEventId, handleSelectEvent, router, shortcutsOpen, createEndpointOpen]);
 
   React.useEffect(() => {
     return () => {
@@ -606,7 +622,7 @@ export function EventsWorkspace({
     setDatePresetLabel(label);
   };
 
-  const firstActiveEndpoint = endpoints.find((ep) => ep.isActive && ep.captureUrl);
+  const firstActiveEndpoint = endpointsList.find((ep) => ep.isActive && ep.captureUrl);
   const streamMeta = streamBadgeMeta(streamStatus);
 
   return (
@@ -664,7 +680,7 @@ export function EventsWorkspace({
               className="h-8 max-w-[160px] rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-xs leading-tight text-[var(--fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
             >
               <option value="">All endpoints</option>
-              {endpoints.map((ep) => (
+              {endpointsList.map((ep) => (
                 <option key={ep.id} value={ep.id}>
                   {ep.name}
                   {!ep.isActive ? ' (revoked)' : ''}
@@ -821,6 +837,18 @@ export function EventsWorkspace({
             >
               <RefreshCw className={cn('h-3.5 w-3.5', listLoading && 'animate-spin')} />
             </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={() => setShortcutsOpen(true)}
+              aria-label="Keyboard shortcuts (?)"
+              title="Keyboard shortcuts (?)"
+              className="h-8 w-8"
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+            </Button>
           </div>
         </div>
       </div>
@@ -849,10 +877,13 @@ export function EventsWorkspace({
           ) : null}
 
           {listError ? (
-            <div className="m-3 flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{listError}</span>
-            </div>
+            <ErrorBanner
+              error={listError}
+              fallbackMessage="Failed to load events."
+              onRetry={() => void fetchEventsList()}
+              onDismiss={() => setListError(null)}
+              className="m-3"
+            />
           ) : null}
 
           <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-2 text-[11px] text-[var(--fg-muted)]">
@@ -860,7 +891,18 @@ export function EventsWorkspace({
               {events.length} {events.length === 1 ? 'event' : 'events'}
               {hasMore ? '+' : ''}
             </span>
-            <span className="hidden font-mono sm:inline">j / k to navigate</span>
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(true)}
+              className="hidden items-center gap-1 rounded px-1.5 py-0.5 font-mono transition-colors hover:bg-[var(--bg-muted)] hover:text-[var(--fg)] sm:inline-flex"
+              title="Show keyboard shortcuts"
+            >
+              <span>j / k</span>
+              <span aria-hidden="true">·</span>
+              <kbd className="rounded border border-[var(--border)] bg-[var(--bg)] px-1 text-[10px]">
+                ?
+              </kbd>
+            </button>
           </div>
 
           <div className="flex-1 overflow-y-auto">
@@ -923,8 +965,14 @@ export function EventsWorkspace({
                     </pre>
                   </div>
                 ) : (
-                  <Button asChild size="xs" className="mt-4">
-                    <Link href="/endpoints">Create Endpoint</Link>
+                  <Button
+                    type="button"
+                    size="xs"
+                    className="mt-4"
+                    onClick={() => setCreateEndpointOpen(true)}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Create Endpoint</span>
                   </Button>
                 )}
               </div>
@@ -1006,7 +1054,7 @@ export function EventsWorkspace({
           </div>
         </section>
 
-        {/* Right Pane: Event Inspector */}
+        {/* Right Pane: Event Inspector or 0-Endpoint Onboarding */}
         <section
           aria-label="Event inspector"
           className={cn(
@@ -1014,26 +1062,104 @@ export function EventsWorkspace({
             mobileShowInspector ? 'flex flex-col' : 'hidden lg:flex lg:flex-col',
           )}
         >
-          <EventInspector
-            event={selectedDetail}
-            loading={detailLoading}
-            error={detailError}
-            attempts={attempts}
-            attemptsLoading={attemptsLoading}
-            attemptsError={attemptsError}
-            replayPolicyMode={policyMode}
-            onRefreshAttempts={
-              selectedEventId ? () => void fetchAttemptsForEvent(selectedEventId) : undefined
-            }
-            includeSensitive={includeSensitive}
-            onToggleIncludeSensitive={() => setIncludeSensitive((prev) => !prev)}
-            onDelete={handleDeleteEvent}
-            onDuplicate={handleDuplicateEvent}
-            onBack={() => setMobileShowInspector(false)}
-            standaloneHref={selectedEventId ? `/events/${selectedEventId}` : undefined}
-          />
+          {endpointsList.length === 0 &&
+          events.length === 0 &&
+          !selectedDetail &&
+          !detailLoading &&
+          !detailError ? (
+            <div className="flex flex-1 items-center justify-center p-6">
+              <div className="w-full max-w-2xl">
+                <ZeroEndpointOnboarding
+                  projectId={project.id}
+                  projectName={project.name}
+                  variant="events"
+                  onEndpointCreated={(created) => {
+                    setEndpointsList((prev) => [created, ...prev]);
+                  }}
+                />
+              </div>
+            </div>
+          ) : (
+            <EventInspector
+              event={selectedDetail}
+              loading={detailLoading}
+              error={detailError}
+              attempts={attempts}
+              attemptsLoading={attemptsLoading}
+              attemptsError={attemptsError}
+              replayPolicyMode={policyMode}
+              onRefreshAttempts={
+                selectedEventId ? () => void fetchAttemptsForEvent(selectedEventId) : undefined
+              }
+              includeSensitive={includeSensitive}
+              onToggleIncludeSensitive={() => setIncludeSensitive((prev) => !prev)}
+              onDelete={handleDeleteEvent}
+              onDuplicate={handleDuplicateEvent}
+              onBack={() => setMobileShowInspector(false)}
+              standaloneHref={selectedEventId ? `/events/${selectedEventId}` : undefined}
+            />
+          )}
         </section>
       </div>
+
+      <CreateEndpointDialog
+        open={createEndpointOpen}
+        onOpenChange={setCreateEndpointOpen}
+        projectId={project.id}
+        onCreated={(created) => {
+          setEndpointsList((prev) => [created, ...prev]);
+        }}
+      />
+
+      <Dialog
+        open={shortcutsOpen}
+        onOpenChange={setShortcutsOpen}
+        title="Keyboard Shortcuts"
+        description="Navigate the live event inbox and jump to Replay Workbench without leaving the keyboard."
+      >
+        <div className="space-y-3">
+          <div className="divide-y divide-[var(--border)] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs">
+            {[
+              { keys: ['j', '↓'], description: 'Select next event in inbox' },
+              { keys: ['k', '↑'], description: 'Select previous event in inbox' },
+              { keys: ['Enter'], description: 'Open standalone inspector permalink' },
+              { keys: ['r'], description: 'Open Replay Workbench for selected event' },
+              { keys: ['/'], description: 'Focus search input' },
+              { keys: ['?'], description: 'Toggle keyboard shortcuts dialog' },
+              { keys: ['Esc'], description: 'Unfocus search or close dialog' },
+            ].map((row) => (
+              <div
+                key={row.description}
+                className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+              >
+                <span className="text-[var(--fg-secondary)]">{row.description}</span>
+                <div className="flex shrink-0 items-center gap-1">
+                  {row.keys.map((key, idx) => (
+                    <React.Fragment key={key}>
+                      {idx > 0 ? (
+                        <span className="text-[10px] text-[var(--fg-muted)]">/</span>
+                      ) : null}
+                      <kbd className="inline-flex min-w-[24px] items-center justify-center rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--fg)]">
+                        {key}
+                      </kbd>
+                    </React.Fragment>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex items-center justify-between pt-1 text-[11px] text-[var(--fg-muted)]">
+            <span className="inline-flex items-center gap-1.5">
+              <Keyboard className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Shortcuts are disabled while typing in inputs.</span>
+            </span>
+            <Button type="button" size="xs" onClick={() => setShortcutsOpen(false)}>
+              Close
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

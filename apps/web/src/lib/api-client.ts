@@ -7,14 +7,44 @@ import type {
   ReplayEventResponse,
 } from '@/lib/types';
 
+export type ApiErrorKind = 'rate_limited' | 'network_error' | 'offline' | 'http_error';
+
 export class ApiClientError extends Error {
   readonly status: number;
+  readonly kind: ApiErrorKind;
+  readonly retryAfterSeconds: number | null;
 
-  constructor(status: number, message: string) {
+  constructor(
+    status: number,
+    message: string,
+    options?: {
+      kind?: ApiErrorKind;
+      retryAfterSeconds?: number | null;
+    },
+  ) {
     super(message);
     this.name = 'ApiClientError';
     this.status = status;
+    this.kind = options?.kind ?? (status === 429 ? 'rate_limited' : 'http_error');
+    this.retryAfterSeconds = options?.retryAfterSeconds ?? null;
   }
+}
+
+function parseRetryAfterSeconds(headerValue: string | null): number | null {
+  if (!headerValue) {
+    return null;
+  }
+  const trimmed = headerValue.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number.parseInt(trimmed, 10);
+    return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    const diff = Math.ceil((dateMs - Date.now()) / 1000);
+    return diff > 0 ? diff : null;
+  }
+  return null;
 }
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -23,11 +53,28 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(path, {
-    ...init,
-    headers,
-    credentials: 'same-origin',
-  });
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      headers,
+      credentials: 'same-origin',
+    });
+  } catch {
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (isOffline) {
+      throw new ApiClientError(
+        0,
+        'You appear to be offline. Reconnect to the network and try again.',
+        { kind: 'offline' },
+      );
+    }
+    throw new ApiClientError(
+      0,
+      'Unable to reach the HookLab API. Check that the server is running and try again.',
+      { kind: 'network_error' },
+    );
+  }
 
   let payload: unknown = null;
   try {
@@ -37,14 +84,27 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   }
 
   if (!response.ok) {
-    const errorMessage =
+    const retryAfterSeconds =
+      response.status === 429 ? parseRetryAfterSeconds(response.headers.get('retry-after')) : null;
+    const extractedMessage =
       typeof payload === 'object' &&
       payload !== null &&
       'error' in payload &&
       typeof (payload as { error?: unknown }).error === 'string'
         ? (payload as { error: string }).error
+        : null;
+
+    const fallbackMessage =
+      response.status === 429
+        ? retryAfterSeconds
+          ? `Rate limit exceeded. Retry in ${retryAfterSeconds}s.`
+          : 'Too many requests. Please wait a moment before retrying.'
         : `Request failed (${response.status})`;
-    throw new ApiClientError(response.status, errorMessage);
+
+    throw new ApiClientError(response.status, extractedMessage ?? fallbackMessage, {
+      kind: response.status === 429 ? 'rate_limited' : 'http_error',
+      retryAfterSeconds,
+    });
   }
 
   return payload as T;

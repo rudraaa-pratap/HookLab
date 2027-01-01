@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import { EventInspector } from '@/components/events/event-inspector';
 import { useEventStream } from '@/hooks/use-event-stream';
-import { ApiClientError, apiRequest, duplicateEvent, listEventAttempts } from '@/lib/api-client';
+import { apiRequest, duplicateEvent, listEventAttempts } from '@/lib/api-client';
 import type { DeliveryAttemptDto, EventDetailDto } from '@/lib/types';
 
 interface StandaloneEventViewProps {
@@ -25,13 +25,13 @@ export function StandaloneEventView({
   const [event, setEvent] = React.useState<EventDetailDto>(initialEvent);
   const [attempts, setAttempts] = React.useState<DeliveryAttemptDto[]>(initialAttempts);
   const [attemptsLoading, setAttemptsLoading] = React.useState(false);
-  const [attemptsError, setAttemptsError] = React.useState<string | null>(null);
+  const [attemptsError, setAttemptsError] = React.useState<unknown>(null);
   const [policyMode, setPolicyMode] = React.useState<ReplayPolicyMode | null>(initialPolicyMode);
   const [includeSensitive, setIncludeSensitive] = React.useState(
     initialEvent.sensitiveHeadersIncluded,
   );
   const [loading, setLoading] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<unknown>(null);
 
   React.useEffect(() => {
     setEvent(initialEvent);
@@ -50,9 +50,7 @@ export function StandaloneEventView({
       setAttempts(data.attempts);
       setPolicyMode(data.replayPolicyMode);
     } catch (err) {
-      setAttemptsError(
-        err instanceof ApiClientError ? err.message : 'Failed to load delivery attempts.',
-      );
+      setAttemptsError(err);
     } finally {
       setAttemptsLoading(false);
     }
@@ -80,7 +78,7 @@ export function StandaloneEventView({
       setEvent(data.event);
       setIncludeSensitive(next);
     } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : 'Failed to reload event.');
+      setError(err);
     } finally {
       setLoading(false);
     }

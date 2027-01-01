@@ -31,14 +31,16 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import * as React from 'react';
+import { AttemptErrorBanner } from '@/components/events/attempt-error-banner';
 import { CodeEditor, type CodeEditorMode } from '@/components/events/code-editor';
 import { JsonTreeViewer } from '@/components/events/json-tree-viewer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
+import { ErrorBanner } from '@/components/ui/error-banner';
 import { Input } from '@/components/ui/input';
 import { MethodBadge } from '@/components/ui/method-badge';
-import { ApiClientError, getEventDetail, replayEvent } from '@/lib/api-client';
+import { getEventDetail, replayEvent } from '@/lib/api-client';
 import {
   buildReplayCurlCommand,
   formatBytes,
@@ -279,9 +281,9 @@ export function ReplayWorkbench({
   const [truncatedAttemptIds, setTruncatedAttemptIds] = React.useState<Record<string, boolean>>({});
 
   const [sending, setSending] = React.useState(false);
-  const [sendError, setSendError] = React.useState<string | null>(null);
+  const [sendError, setSendError] = React.useState<unknown>(null);
   const [revealingHeaders, setRevealingHeaders] = React.useState(false);
-  const [headerActionError, setHeaderActionError] = React.useState<string | null>(null);
+  const [headerActionError, setHeaderActionError] = React.useState<unknown>(null);
 
   const headerSeqRef = React.useRef(1000);
 
@@ -432,9 +434,7 @@ export function ReplayWorkbench({
         });
       });
     } catch (err) {
-      setHeaderActionError(
-        err instanceof ApiClientError ? err.message : 'Unable to reveal sensitive headers.',
-      );
+      setHeaderActionError(err);
     } finally {
       setRevealingHeaders(false);
     }
@@ -499,7 +499,7 @@ export function ReplayWorkbench({
       }
       setResponseTab('body');
     } catch (err) {
-      setSendError(err instanceof ApiClientError ? err.message : 'Failed to execute replay.');
+      setSendError(err);
     } finally {
       setSending(false);
     }
@@ -737,13 +737,11 @@ export function ReplayWorkbench({
             ) : null}
 
             {sendError ? (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400"
-              >
-                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>{sendError}</span>
-              </div>
+              <ErrorBanner
+                error={sendError}
+                fallbackMessage="Failed to execute replay."
+                onDismiss={() => setSendError(null)}
+              />
             ) : null}
           </div>
 
@@ -952,13 +950,11 @@ export function ReplayWorkbench({
                 </div>
 
                 {headerActionError ? (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400"
-                  >
-                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    <span>{headerActionError}</span>
-                  </div>
+                  <ErrorBanner
+                    error={headerActionError}
+                    fallbackMessage="Unable to reveal sensitive headers."
+                    onDismiss={() => setHeaderActionError(null)}
+                  />
                 ) : null}
 
                 <div className="space-y-2">
@@ -1167,15 +1163,11 @@ export function ReplayWorkbench({
                     <span>Attempt {selectedAttempt.id.slice(0, 8)}</span>
                   </div>
 
-                  {selectedAttempt.errorMessage ? (
-                    <div
-                      role="alert"
-                      className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400"
-                    >
-                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      <span className="break-words">{selectedAttempt.errorMessage}</span>
-                    </div>
-                  ) : null}
+                  <AttemptErrorBanner
+                    errorCategory={selectedAttempt.errorCategory}
+                    errorMessage={selectedAttempt.errorMessage}
+                    policyMode={policyMode}
+                  />
 
                   {isResponseTruncated ? (
                     <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">

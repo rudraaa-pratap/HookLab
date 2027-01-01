@@ -76,6 +76,25 @@ export async function getServerAuthContext(): Promise<ServerAuthResult> {
   }
 }
 
+export async function getServerAuthConfig(): Promise<{ allowSignup: boolean }> {
+  const { API_INTERNAL_URL } = getWebEnv();
+  try {
+    const res = await fetch(`${API_INTERNAL_URL}/api/v1/auth/config`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) {
+      return { allowSignup: true };
+    }
+    const data = (await res.json()) as { ok?: boolean; allowSignup?: boolean };
+    return {
+      allowSignup: typeof data.allowSignup === 'boolean' ? data.allowSignup : true,
+    };
+  } catch {
+    return { allowSignup: true };
+  }
+}
+
 export async function serverApiFetch<T>(path: string, cookieHeader: string): Promise<T | null> {
   const { API_INTERNAL_URL } = getWebEnv();
   try {

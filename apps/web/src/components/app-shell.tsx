@@ -3,15 +3,18 @@
 import {
   Activity,
   Check,
+  CheckCircle2,
   ChevronsUpDown,
   FolderPlus,
   Inbox,
   LayoutDashboard,
   LogOut,
   Menu,
+  RefreshCw,
   Send,
   Settings,
   Webhook,
+  WifiOff,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -56,10 +59,54 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, projects, activeProject, switchProject } = useDashboard();
   const [signingOut, setSigningOut] = React.useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+  const [isOnline, setIsOnline] = React.useState(true);
+  const [reconnectedNotice, setReconnectedNotice] = React.useState(false);
+  const wasOfflineRef = React.useRef(false);
 
   React.useEffect(() => {
     setMobileMenuOpen(false);
   }, [pathname]);
+
+  React.useEffect(() => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setIsOnline(false);
+      wasOfflineRef.current = true;
+    }
+
+    let restoreTimer: number | null = null;
+
+    const handleOffline = () => {
+      if (restoreTimer !== null) {
+        window.clearTimeout(restoreTimer);
+        restoreTimer = null;
+      }
+      wasOfflineRef.current = true;
+      setReconnectedNotice(false);
+      setIsOnline(false);
+    };
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      if (wasOfflineRef.current) {
+        wasOfflineRef.current = false;
+        setReconnectedNotice(true);
+        restoreTimer = window.setTimeout(() => {
+          setReconnectedNotice(false);
+          restoreTimer = null;
+        }, 4000);
+      }
+    };
+
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+      if (restoreTimer !== null) {
+        window.clearTimeout(restoreTimer);
+      }
+    };
+  }, []);
 
   const handleSignOut = async () => {
     setSigningOut(true);
@@ -332,6 +379,54 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           ) : null}
         </header>
+
+        {!isOnline ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/35 bg-amber-500/10 px-4 py-2 text-xs text-amber-300"
+          >
+            <div className="flex items-center gap-2">
+              <WifiOff className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                <strong className="font-semibold">You are offline.</strong> Live webhook streaming
+                and replay requests are paused until your connection returns.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof navigator !== 'undefined' && navigator.onLine) {
+                  setIsOnline(true);
+                  router.refresh();
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded border border-amber-500/40 px-2 py-0.5 text-[11px] font-medium text-amber-200 transition-colors hover:bg-amber-500/15"
+            >
+              <RefreshCw className="h-3 w-3" />
+              <span>Check connection</span>
+            </button>
+          </div>
+        ) : reconnectedNotice ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center justify-between gap-2 border-b border-emerald-500/35 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-300"
+          >
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              <span>Back online — live updates and replay actions are active again.</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReconnectedNotice(false)}
+              aria-label="Dismiss online notice"
+              className="rounded p-0.5 text-emerald-300 hover:text-emerald-200"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : null}
 
         <main className="min-w-0 flex-1">{children}</main>
       </div>

@@ -1,14 +1,15 @@
 'use client';
 
-import { AlertCircle, CheckCircle2, Terminal } from 'lucide-react';
+import { CheckCircle2, Terminal } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Dialog } from '@/components/ui/dialog';
+import { ErrorBanner } from '@/components/ui/error-banner';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ApiClientError, apiRequest } from '@/lib/api-client';
+import { apiRequest } from '@/lib/api-client';
 import type { EndpointDto } from '@/lib/types';
 
 interface CreateEndpointDialogProps {
@@ -26,7 +27,7 @@ export function CreateEndpointDialog({
 }: CreateEndpointDialogProps) {
   const router = useRouter();
   const [name, setName] = React.useState('');
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<unknown>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [createdEndpoint, setCreatedEndpoint] = React.useState<EndpointDto | null>(null);
 
@@ -66,11 +67,7 @@ export function CreateEndpointDialog({
       onCreated?.(data.endpoint);
       router.refresh();
     } catch (err) {
-      if (err instanceof ApiClientError) {
-        setError(err.message);
-      } else {
-        setError('Failed to create capture endpoint.');
-      }
+      setError(err);
     } finally {
       setSubmitting(false);
     }
@@ -136,13 +133,11 @@ export function CreateEndpointDialog({
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           {error ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400"
-            >
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{error}</span>
-            </div>
+            <ErrorBanner
+              error={error}
+              fallbackMessage="Failed to create capture endpoint."
+              onDismiss={() => setError(null)}
+            />
           ) : null}
 
           <div className="space-y-1.5">

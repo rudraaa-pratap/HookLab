@@ -2,7 +2,6 @@
 
 import type { ReplayPolicyMode } from '@hooklab/shared';
 import {
-  AlertCircle,
   ArrowLeft,
   Binary,
   CheckCircle2,
@@ -27,6 +26,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Dialog } from '@/components/ui/dialog';
+import { ErrorBanner } from '@/components/ui/error-banner';
 import { Input } from '@/components/ui/input';
 import { MethodBadge } from '@/components/ui/method-badge';
 import {
@@ -47,10 +47,10 @@ type BinaryViewMode = 'hex' | 'base64';
 interface EventInspectorProps {
   event: EventDetailDto | null;
   loading: boolean;
-  error: string | null;
+  error: unknown;
   attempts?: DeliveryAttemptDto[];
   attemptsLoading?: boolean;
-  attemptsError?: string | null;
+  attemptsError?: unknown;
   replayPolicyMode?: ReplayPolicyMode | null;
   onRefreshAttempts?: () => void;
   includeSensitive: boolean;
@@ -84,9 +84,9 @@ export function EventInspector({
   const [headerSearch, setHeaderSearch] = React.useState('');
   const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
-  const [deleteError, setDeleteError] = React.useState<string | null>(null);
+  const [deleteError, setDeleteError] = React.useState<unknown>(null);
   const [duplicating, setDuplicating] = React.useState(false);
-  const [duplicateError, setDuplicateError] = React.useState<string | null>(null);
+  const [duplicateError, setDuplicateError] = React.useState<unknown>(null);
 
   React.useEffect(() => {
     setHeaderSearch('');
@@ -173,7 +173,7 @@ export function EventInspector({
       await onDelete(event.id);
       setDeleteDialogOpen(false);
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : 'Failed to delete event.');
+      setDeleteError(err);
     } finally {
       setDeleting(false);
     }
@@ -188,7 +188,7 @@ export function EventInspector({
     try {
       await onDuplicate(event.id);
     } catch (err) {
-      setDuplicateError(err instanceof Error ? err.message : 'Failed to duplicate event.');
+      setDuplicateError(err);
     } finally {
       setDuplicating(false);
     }
@@ -215,9 +215,9 @@ export function EventInspector({
             <span>Back to events</span>
           </Button>
         ) : null}
-        <AlertCircle className="h-7 w-7 text-rose-400" />
-        <p className="mt-3 text-sm font-medium text-[var(--fg)]">Unable to load event</p>
-        <p className="mt-1 max-w-sm text-xs text-[var(--fg-muted)]">{error}</p>
+        <div className="w-full max-w-md text-left">
+          <ErrorBanner error={error} fallbackMessage="Unable to load event details." />
+        </div>
       </div>
     );
   }
@@ -342,23 +342,12 @@ export function EventInspector({
         </div>
 
         {duplicateError ? (
-          <div
-            role="alert"
-            className="mt-3 flex items-center justify-between gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-400"
-          >
-            <span className="flex items-center gap-2">
-              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-              <span>{duplicateError}</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => setDuplicateError(null)}
-              aria-label="Dismiss duplicate error"
-              className="text-rose-400 hover:text-rose-300"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          <ErrorBanner
+            error={duplicateError}
+            fallbackMessage="Failed to duplicate event."
+            onDismiss={() => setDuplicateError(null)}
+            className="mt-3"
+          />
         ) : null}
 
         {/* Segmented Inspector Tabs (shown in header when stacked) */}
@@ -871,13 +860,11 @@ export function EventInspector({
       >
         <div className="space-y-4">
           {deleteError ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400"
-            >
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{deleteError}</span>
-            </div>
+            <ErrorBanner
+              error={deleteError}
+              fallbackMessage="Failed to delete event."
+              onDismiss={() => setDeleteError(null)}
+            />
           ) : null}
           <p className="font-mono text-xs text-[var(--fg-muted)]">
             {event.method} {event.detectedEventType ?? event.path} ({event.id.slice(0, 8)})

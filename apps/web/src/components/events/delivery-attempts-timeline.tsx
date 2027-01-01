@@ -2,7 +2,6 @@
 
 import { type ReplayPolicyMode, RESPONSE_PREVIEW_MAX_BYTES } from '@hooklab/shared';
 import {
-  AlertCircle,
   AlertTriangle,
   ChevronDown,
   ChevronRight,
@@ -13,10 +12,12 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import * as React from 'react';
+import { AttemptErrorBanner } from '@/components/events/attempt-error-banner';
 import { JsonTreeViewer } from '@/components/events/json-tree-viewer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
+import { ErrorBanner } from '@/components/ui/error-banner';
 import { MethodBadge } from '@/components/ui/method-badge';
 import {
   formatBytes,
@@ -36,7 +37,7 @@ interface DeliveryAttemptsTimelineProps {
   eventId: string;
   attempts: DeliveryAttemptDto[];
   loading: boolean;
-  error: string | null;
+  error: unknown;
   policyMode?: ReplayPolicyMode | null;
   onRefresh?: () => void;
   variant?: 'full' | 'compact';
@@ -52,9 +53,11 @@ function getUtf8ByteLength(value: string): number {
 function AttemptDetailBody({
   attempt,
   compact,
+  policyMode,
 }: {
   attempt: DeliveryAttemptDto;
   compact: boolean;
+  policyMode?: ReplayPolicyMode | null;
 }) {
   const [detailTab, setDetailTab] = React.useState<AttemptDetailTab>('body');
 
@@ -99,15 +102,11 @@ function AttemptDetailBody({
         <span>{attempt.id.slice(0, 8)}</span>
       </div>
 
-      {attempt.errorMessage ? (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400"
-        >
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span className="break-words">{attempt.errorMessage}</span>
-        </div>
-      ) : null}
+      <AttemptErrorBanner
+        errorCategory={attempt.errorCategory}
+        errorMessage={attempt.errorMessage}
+        policyMode={policyMode}
+      />
 
       {isResponseTruncated ? (
         <div className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
@@ -339,24 +338,11 @@ export function DeliveryAttemptsTimeline({
       ) : null}
 
       {error ? (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400"
-        >
-          <span className="flex items-center gap-2">
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-            <span>{error}</span>
-          </span>
-          {onRefresh ? (
-            <button
-              type="button"
-              onClick={onRefresh}
-              className="font-medium underline underline-offset-2 hover:text-rose-300"
-            >
-              Retry
-            </button>
-          ) : null}
-        </div>
+        <ErrorBanner
+          error={error}
+          fallbackMessage="Unable to load delivery attempts."
+          onRetry={onRefresh}
+        />
       ) : null}
 
       {attempts.length === 0 ? (
@@ -453,7 +439,9 @@ export function DeliveryAttemptsTimeline({
                   </div>
                 </button>
 
-                {expanded ? <AttemptDetailBody attempt={attempt} compact={compact} /> : null}
+                {expanded ? (
+                  <AttemptDetailBody attempt={attempt} compact={compact} policyMode={policyMode} />
+                ) : null}
               </div>
             );
           })}

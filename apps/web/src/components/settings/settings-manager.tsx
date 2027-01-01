@@ -1,15 +1,21 @@
 'use client';
 
-import { REDACTED_HEADER_KEYS } from '@hooklab/shared';
-import { AlertCircle, Check, CheckCircle2, LogOut, Plus } from 'lucide-react';
+import {
+  DEFAULT_RETENTION_BATCH_SIZE,
+  DEFAULT_RETENTION_INTERVAL_MS,
+  REDACTED_HEADER_KEYS,
+} from '@hooklab/shared';
+import { Check, CheckCircle2, Clock, LogOut, Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import * as React from 'react';
 import { useDashboard } from '@/components/dashboard-context';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { CopyButton } from '@/components/ui/copy-button';
+import { ErrorBanner } from '@/components/ui/error-banner';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ApiClientError, apiRequest, setActiveProjectCookie } from '@/lib/api-client';
+import { apiRequest, setActiveProjectCookie } from '@/lib/api-client';
 import { formatExactTime } from '@/lib/format';
 import type { ProjectDto } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -28,12 +34,12 @@ export function SettingsManager() {
     String(activeProject?.retentionDays ?? 7),
   );
   const [savingProject, setSavingProject] = React.useState(false);
-  const [projectError, setProjectError] = React.useState<string | null>(null);
+  const [projectError, setProjectError] = React.useState<unknown>(null);
   const [projectSaved, setProjectSaved] = React.useState(false);
 
   const [newProjectName, setNewProjectName] = React.useState('');
   const [creatingProject, setCreatingProject] = React.useState(false);
-  const [createError, setCreateError] = React.useState<string | null>(null);
+  const [createError, setCreateError] = React.useState<unknown>(null);
 
   const [signingOut, setSigningOut] = React.useState(false);
 
@@ -88,11 +94,7 @@ export function SettingsManager() {
       setProjectSaved(true);
       router.refresh();
     } catch (err) {
-      if (err instanceof ApiClientError) {
-        setProjectError(err.message);
-      } else {
-        setProjectError('Failed to save project settings.');
-      }
+      setProjectError(err);
     } finally {
       setSavingProject(false);
     }
@@ -118,11 +120,7 @@ export function SettingsManager() {
       setActiveProjectCookie(data.project.id);
       router.refresh();
     } catch (err) {
-      if (err instanceof ApiClientError) {
-        setCreateError(err.message);
-      } else {
-        setCreateError('Failed to create project.');
-      }
+      setCreateError(err);
     } finally {
       setCreatingProject(false);
     }
@@ -172,13 +170,11 @@ export function SettingsManager() {
 
             <form onSubmit={handleSaveProject} className="space-y-6" noValidate>
               {projectError ? (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400"
-                >
-                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>{projectError}</span>
-                </div>
+                <ErrorBanner
+                  error={projectError}
+                  fallbackMessage="Failed to save project settings."
+                  onDismiss={() => setProjectError(null)}
+                />
               ) : null}
 
               {projectSaved ? (
@@ -187,6 +183,22 @@ export function SettingsManager() {
                   <span>Project settings saved.</span>
                 </div>
               ) : null}
+
+              {/* Row: Project ID */}
+              <div className="grid gap-3 sm:grid-cols-12 sm:items-center">
+                <div className="sm:col-span-5">
+                  <div className="text-[13px] font-medium text-[var(--fg)]">Project ID</div>
+                  <p className="mt-0.5 text-xs text-[var(--fg-muted)]">
+                    Created {formatExactTime(activeProject.createdAt)}.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 sm:col-span-7">
+                  <code className="min-w-0 flex-1 truncate rounded-md border border-[var(--border)] bg-[var(--bg-elevated)] px-2.5 py-2 font-mono text-xs text-[var(--fg-secondary)]">
+                    {activeProject.id}
+                  </code>
+                  <CopyButton value={activeProject.id} label="Copy" />
+                </div>
+              </div>
 
               {/* Row: Project Name */}
               <div className="grid gap-3 sm:grid-cols-12 sm:items-center">
@@ -279,44 +291,66 @@ export function SettingsManager() {
                     Events older than this threshold become eligible for cleanup (1–365 days).
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 sm:col-span-7">
-                  <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] p-0.5">
-                    {RETENTION_PRESETS.map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        disabled={savingProject}
-                        onClick={() => {
-                          setRetentionDays(String(preset));
+                <div className="space-y-3 sm:col-span-7">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] p-0.5">
+                      {RETENTION_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          disabled={savingProject}
+                          onClick={() => {
+                            setRetentionDays(String(preset));
+                            setProjectSaved(false);
+                          }}
+                          className={cn(
+                            'rounded-md px-2.5 py-1 font-mono text-xs transition-colors',
+                            parsedRetention === preset
+                              ? 'bg-[var(--bg-subtle)] font-medium text-[var(--fg)]'
+                              : 'text-[var(--fg-muted)] hover:text-[var(--fg)]',
+                          )}
+                        >
+                          {preset}d
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Input
+                        id="retention-days"
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={retentionDays}
+                        onChange={(event) => {
+                          setRetentionDays(event.target.value);
                           setProjectSaved(false);
                         }}
-                        className={cn(
-                          'rounded-md px-2.5 py-1 font-mono text-xs transition-colors',
-                          parsedRetention === preset
-                            ? 'bg-[var(--bg-subtle)] font-medium text-[var(--fg)]'
-                            : 'text-[var(--fg-muted)] hover:text-[var(--fg)]',
-                        )}
-                      >
-                        {preset}d
-                      </button>
-                    ))}
+                        disabled={savingProject}
+                        className="w-20 font-mono text-xs"
+                        required
+                      />
+                      <span className="text-xs text-[var(--fg-muted)]">days</span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <Input
-                      id="retention-days"
-                      type="number"
-                      min={1}
-                      max={365}
-                      value={retentionDays}
-                      onChange={(event) => {
-                        setRetentionDays(event.target.value);
-                        setProjectSaved(false);
-                      }}
-                      disabled={savingProject}
-                      className="w-20 font-mono text-xs"
-                      required
-                    />
-                    <span className="text-xs text-[var(--fg-muted)]">days</span>
+
+                  <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2.5 text-[11px] leading-relaxed text-[var(--fg-muted)]">
+                    <div className="flex items-center gap-1.5 font-medium text-[var(--fg-secondary)]">
+                      <Clock className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>
+                        Cleanup cadence: every {Math.round(DEFAULT_RETENTION_INTERVAL_MS / 60_000)}{' '}
+                        minutes (default)
+                      </span>
+                    </div>
+                    <p className="mt-1">
+                      Advisory-locked background sweeps delete expired events in batches of{' '}
+                      <code className="font-mono text-[var(--fg-secondary)]">
+                        {DEFAULT_RETENTION_BATCH_SIZE.toLocaleString()}
+                      </code>{' '}
+                      rows, cascading to stored payloads and delivery attempts. Manual trigger:{' '}
+                      <code className="font-mono text-[var(--fg-secondary)]">
+                        pnpm --filter @hooklab/api retention:run
+                      </code>
+                    </p>
                   </div>
                 </div>
               </div>
@@ -367,21 +401,29 @@ export function SettingsManager() {
                         </Badge>
                       ) : null}
                     </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-[var(--fg-muted)]">
-                      {project.retentionDays}d retention ·{' '}
-                      {project.redactSensitiveHeaders ? 'headers redacted' : 'headers unredacted'}
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-[var(--fg-muted)]">
+                      <span title={project.id}>{project.id.slice(0, 8)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{project.retentionDays}d retention</span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {project.redactSensitiveHeaders ? 'headers redacted' : 'headers unredacted'}
+                      </span>
                     </div>
                   </div>
-                  {!isActive ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => switchProject(project.id)}
-                    >
-                      Switch
-                    </Button>
-                  ) : null}
+                  <div className="flex items-center gap-1.5">
+                    <CopyButton value={project.id} title="Copy project ID" variant="ghost" />
+                    {!isActive ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => switchProject(project.id)}
+                      >
+                        Switch
+                      </Button>
+                    ) : null}
+                  </div>
                 </li>
               );
             })}
@@ -389,13 +431,11 @@ export function SettingsManager() {
 
           <form onSubmit={handleCreateProject} className="mt-4 space-y-2.5" noValidate>
             {createError ? (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400"
-              >
-                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>{createError}</span>
-              </div>
+              <ErrorBanner
+                error={createError}
+                fallbackMessage="Failed to create project."
+                onDismiss={() => setCreateError(null)}
+              />
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
               <Input

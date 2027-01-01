@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  AlertCircle,
   Ban,
   CheckCircle2,
   Eye,
@@ -20,9 +19,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
 import { Dialog } from '@/components/ui/dialog';
+import { ErrorBanner } from '@/components/ui/error-banner';
 import { Input } from '@/components/ui/input';
 import { StatusDot } from '@/components/ui/status-dot';
-import { ApiClientError, apiRequest } from '@/lib/api-client';
+import { apiRequest } from '@/lib/api-client';
 import { formatExactTime, formatRelativeTime, maskCaptureUrl } from '@/lib/format';
 import type { EndpointDto, ProjectDto } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -44,11 +44,11 @@ export function EndpointsManager({ project, initialEndpoints }: EndpointsManager
 
   const [rotateTarget, setRotateTarget] = React.useState<EndpointDto | null>(null);
   const [rotatedResult, setRotatedResult] = React.useState<EndpointDto | null>(null);
-  const [rotateError, setRotateError] = React.useState<string | null>(null);
+  const [rotateError, setRotateError] = React.useState<unknown>(null);
   const [rotating, setRotating] = React.useState(false);
 
   const [revokeTarget, setRevokeTarget] = React.useState<EndpointDto | null>(null);
-  const [revokeError, setRevokeError] = React.useState<string | null>(null);
+  const [revokeError, setRevokeError] = React.useState<unknown>(null);
   const [revoking, setRevoking] = React.useState(false);
 
   React.useEffect(() => {
@@ -112,11 +112,7 @@ export function EndpointsManager({ project, initialEndpoints }: EndpointsManager
       setRotatedResult(data.endpoint);
       router.refresh();
     } catch (err) {
-      if (err instanceof ApiClientError) {
-        setRotateError(err.message);
-      } else {
-        setRotateError('Failed to rotate endpoint token.');
-      }
+      setRotateError(err);
     } finally {
       setRotating(false);
     }
@@ -152,11 +148,7 @@ export function EndpointsManager({ project, initialEndpoints }: EndpointsManager
       closeRevokeDialog(false);
       router.refresh();
     } catch (err) {
-      if (err instanceof ApiClientError) {
-        setRevokeError(err.message);
-      } else {
-        setRevokeError('Failed to revoke endpoint.');
-      }
+      setRevokeError(err);
     } finally {
       setRevoking(false);
     }
@@ -547,13 +539,11 @@ export function EndpointsManager({ project, initialEndpoints }: EndpointsManager
         ) : (
           <div className="space-y-4">
             {rotateError ? (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400"
-              >
-                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>{rotateError}</span>
-              </div>
+              <ErrorBanner
+                error={rotateError}
+                fallbackMessage="Failed to rotate endpoint token."
+                onDismiss={() => setRotateError(null)}
+              />
             ) : null}
             <p className="text-xs leading-relaxed text-[var(--fg-muted)]">
               Requests sent to the old URL will return <code className="font-mono">404</code>.
@@ -588,13 +578,11 @@ export function EndpointsManager({ project, initialEndpoints }: EndpointsManager
       >
         <div className="space-y-4">
           {revokeError ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400"
-            >
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{revokeError}</span>
-            </div>
+            <ErrorBanner
+              error={revokeError}
+              fallbackMessage="Failed to revoke endpoint."
+              onDismiss={() => setRevokeError(null)}
+            />
           ) : null}
           <p className="text-xs leading-relaxed text-[var(--fg-muted)]">
             Future requests to this endpoint&apos;s URL will return{' '}

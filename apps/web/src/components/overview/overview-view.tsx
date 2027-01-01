@@ -4,6 +4,7 @@ import { ArrowUpRight, Inbox, Plus, ShieldCheck, Terminal, Webhook } from 'lucid
 import Link from 'next/link';
 import * as React from 'react';
 import { CreateEndpointDialog } from '@/components/endpoints/create-endpoint-dialog';
+import { ZeroEndpointOnboarding } from '@/components/endpoints/zero-endpoint-onboarding';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CopyButton } from '@/components/ui/copy-button';
@@ -20,12 +21,17 @@ interface OverviewViewProps {
 
 export function OverviewView({ project, overview, endpoints }: OverviewViewProps) {
   const [createOpen, setCreateOpen] = React.useState(false);
+  const [endpointsList, setEndpointsList] = React.useState<EndpointDto[]>(endpoints);
+
+  React.useEffect(() => {
+    setEndpointsList(endpoints);
+  }, [endpoints]);
 
   const metrics = overview?.metrics ?? {
     totalEvents: 0,
     eventsLast24h: 0,
-    activeEndpoints: endpoints.filter((endpoint) => endpoint.isActive).length,
-    revokedEndpoints: endpoints.filter((endpoint) => !endpoint.isActive).length,
+    activeEndpoints: endpointsList.filter((endpoint) => endpoint.isActive).length,
+    revokedEndpoints: endpointsList.filter((endpoint) => !endpoint.isActive).length,
     totalAttempts: 0,
     succeededAttempts: 0,
     failedAttempts: 0,
@@ -34,7 +40,7 @@ export function OverviewView({ project, overview, endpoints }: OverviewViewProps
   const succeededAttempts = metrics.succeededAttempts ?? 0;
   const failedAttempts = metrics.failedAttempts ?? 0;
   const recentEvents = overview?.recentEvents ?? [];
-  const activeEndpoints = endpoints.filter((endpoint) => endpoint.isActive);
+  const activeEndpoints = endpointsList.filter((endpoint) => endpoint.isActive);
   const firstEndpointWithUrl = activeEndpoints.find((endpoint) => endpoint.captureUrl !== null);
   const maxEndpointEvents = Math.max(1, ...activeEndpoints.map((endpoint) => endpoint.eventCount));
 
@@ -124,7 +130,7 @@ export function OverviewView({ project, overview, endpoints }: OverviewViewProps
           </div>
           <div className="mt-2 flex items-baseline gap-2">
             <span className="font-mono text-2xl font-semibold tracking-tight text-emerald-400 tabular-nums">
-              {metrics.activeEndpoints.toLocaleString()}
+              {Math.max(metrics.activeEndpoints, activeEndpoints.length).toLocaleString()}
             </span>
             <span className="text-xs text-[var(--fg-muted)]">listening</span>
           </div>
@@ -183,6 +189,17 @@ export function OverviewView({ project, overview, endpoints }: OverviewViewProps
           <div className="mt-1 text-[11px] text-[var(--fg-muted)]">SSRF, timeout, or non-2xx</div>
         </div>
       </section>
+
+      {endpointsList.length === 0 ? (
+        <ZeroEndpointOnboarding
+          projectId={project.id}
+          projectName={project.name}
+          variant="overview"
+          onEndpointCreated={(created) => {
+            setEndpointsList((prev) => [created, ...prev]);
+          }}
+        />
+      ) : null}
 
       {/* Two-Column Operational Grid */}
       <div className="grid gap-6 lg:grid-cols-12">
@@ -373,7 +390,14 @@ export function OverviewView({ project, overview, endpoints }: OverviewViewProps
         </section>
       </div>
 
-      <CreateEndpointDialog open={createOpen} onOpenChange={setCreateOpen} projectId={project.id} />
+      <CreateEndpointDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        projectId={project.id}
+        onCreated={(created) => {
+          setEndpointsList((prev) => [created, ...prev]);
+        }}
+      />
     </div>
   );
 }
