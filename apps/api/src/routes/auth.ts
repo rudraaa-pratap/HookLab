@@ -12,7 +12,11 @@ import {
   toUserDto,
   userDtoSchema,
 } from '../lib/schemas.js';
-import { createSessionExpiry, generateSessionToken, getSessionCookieOptions } from '../lib/session.js';
+import {
+  createSessionExpiry,
+  generateSessionToken,
+  getSessionCookieOptions,
+} from '../lib/session.js';
 import { hashToken } from '../lib/token.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 
@@ -38,6 +42,14 @@ const authSessionResponseSchema = z.object({
   projects: z.array(projectDtoSchema),
   allowSignup: z.boolean(),
 });
+
+const authConfigResponseSchema = z.object({
+  ok: z.literal(true),
+  allowSignup: z.boolean(),
+});
+
+// Constant-time dummy scrypt hash used when an account email is not found on login.
+const DUMMY_PASSWORD_HASH = `scrypt:00000000000000000000000000000000:${'0'.repeat(128)}`;
 
 function isUniqueViolation(err: unknown): boolean {
   return (
@@ -193,13 +205,10 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, o
     },
     async (request, reply) => {
       const normalizedEmail = request.body.email.toLowerCase();
-      const [user] = await db
-        .select()
-        .from(users)
-        .where(eq(users.email, normalizedEmail))
-        .limit(1);
+      const [user] = await db.select().from(users).where(eq(users.email, normalizedEmail)).limit(1);
 
       if (!user) {
+        await verifyPassword(request.body.password, DUMMY_PASSWORD_HASH);
         return reply.code(401).send({
           ok: false as const,
           error: 'Invalid email or password',
@@ -266,6 +275,25 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, o
 
       reply.clearCookie(SESSION_COOKIE_NAME, getSessionCookieOptions(env));
       return reply.code(200).send({ ok: true as const });
+    },
+  );
+
+  app.get(
+    '/api/v1/auth/config',
+    {
+      schema: {
+        tags: ['auth'],
+        summary: 'Return public authentication configuration flags',
+        response: {
+          200: authConfigResponseSchema,
+        },
+      },
+    },
+    async (_request, reply) => {
+      return reply.code(200).send({
+        ok: true as const,
+        allowSignup: env.ALLOW_SIGNUP,
+      });
     },
   );
 

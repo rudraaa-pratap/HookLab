@@ -7,8 +7,15 @@ import {
   REPLAY_POLICY_MODES,
 } from './constants.js';
 
+const EXAMPLE_AUTH_SECRET = 'replace-with-a-long-random-secret-at-least-32-chars';
+const EXAMPLE_TOKEN_ENCRYPTION_KEY =
+  '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
 const booleanStringSchema = z
-  .enum(['true', 'false', '1', '0'])
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.enum(['true', 'false', '1', '0']))
   .default('true')
   .transform((value) => value === 'true' || value === '1');
 
@@ -34,6 +41,13 @@ export const apiEnvSchema = z
       .min(1)
       .max(365)
       .default(DEFAULT_EVENT_RETENTION_DAYS),
+    RETENTION_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .min(1_000)
+      .max(7 * 24 * 60 * 60 * 1000)
+      .optional(),
+    RETENTION_BATCH_SIZE: z.coerce.number().int().min(10).max(10_000).optional(),
     INGEST_RATE_LIMIT_MAX: z.coerce
       .number()
       .int()
@@ -57,6 +71,35 @@ export const apiEnvSchema = z
       ),
     ALLOW_SIGNUP: booleanStringSchema,
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV !== 'production') {
+      return;
+    }
+
+    if (env.AUTH_SECRET === EXAMPLE_AUTH_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['AUTH_SECRET'],
+        message: 'AUTH_SECRET must not use the example placeholder in production',
+      });
+    }
+
+    if (env.TOKEN_ENCRYPTION_KEY === EXAMPLE_TOKEN_ENCRYPTION_KEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['TOKEN_ENCRYPTION_KEY'],
+        message: 'TOKEN_ENCRYPTION_KEY must not use the example placeholder in production',
+      });
+    }
+
+    if (env.AUTH_SECRET === env.TOKEN_ENCRYPTION_KEY) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['TOKEN_ENCRYPTION_KEY'],
+        message: 'TOKEN_ENCRYPTION_KEY must differ from AUTH_SECRET in production',
+      });
+    }
   })
   .transform((env) => ({
     ...env,
