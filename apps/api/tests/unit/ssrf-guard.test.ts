@@ -100,9 +100,9 @@ describe('SSRF Guard & URL/Header Sanitization', () => {
       expect(
         isIpAddressAllowed('10.20.30.40', '10.20.30.40', 'strict', ['10.20.0.0/16']).allowed,
       ).toBe(true);
-      expect(
-        isIpAddressAllowed('127.0.0.1', '127.0.0.1', 'strict', ['127.0.0.1']).allowed,
-      ).toBe(true);
+      expect(isIpAddressAllowed('127.0.0.1', '127.0.0.1', 'strict', ['127.0.0.1']).allowed).toBe(
+        true,
+      );
     });
   });
 
@@ -155,7 +155,9 @@ describe('SSRF Guard & URL/Header Sanitization', () => {
     it('throws ReplayNetworkError when DNS resolution fails', async () => {
       const lookup = vi
         .fn()
-        .mockRejectedValue(Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }));
+        .mockRejectedValue(
+          Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }),
+        );
 
       await expect(
         validateAndPinDestination('https://missing.example.invalid/webhook', {

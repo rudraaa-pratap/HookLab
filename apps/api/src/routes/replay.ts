@@ -20,7 +20,11 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { inspectBody } from '../lib/body.js';
 import { detectEventType } from '../lib/event-detector.js';
-import { findRedactedHeaderKeys, getHeaderFirstValue, maskSensitiveHeaders } from '../lib/headers.js';
+import {
+  findRedactedHeaderKeys,
+  getHeaderFirstValue,
+  maskSensitiveHeaders,
+} from '../lib/headers.js';
 import {
   apiErrorSchema,
   deliveryAttemptDtoSchema,
@@ -61,8 +65,7 @@ function normalizeInputHeaders(rawHeaders: StoredHeaders): StoredHeaders {
 }
 
 type ResolvedBodyResult =
-  | { ok: true; buffer: Buffer | null }
-  | { ok: false; statusCode: 400 | 413; error: string };
+  { ok: true; buffer: Buffer | null } | { ok: false; statusCode: 400 | 413; error: string };
 
 function resolveBodyBuffer(
   body: unknown,

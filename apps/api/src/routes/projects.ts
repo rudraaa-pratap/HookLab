@@ -228,10 +228,7 @@ export const projectRoutes: FastifyPluginAsyncZod<ProjectRouteOptions> = async (
 
       const [totalEventsRow, events24hRow, endpointRows, attemptRows, recentEventRows] =
         await Promise.all([
-          db
-            .select({ value: count() })
-            .from(events)
-            .where(eq(events.projectId, owned.id)),
+          db.select({ value: count() }).from(events).where(eq(events.projectId, owned.id)),
           db
             .select({ value: count() })
             .from(events)

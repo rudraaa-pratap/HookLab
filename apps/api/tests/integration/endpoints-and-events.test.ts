@@ -356,7 +356,8 @@ describe('Capture Endpoints, Events Query & SSE Stream integration', () => {
       url: `/api/v1/projects/${userA.projectId}/events?q=${encodeURIComponent('100%_special_needle')}`,
       headers: { cookie: userA.cookie },
     });
-    const needleMatches = (byLiteralSpecialSearch.json() as { events: Array<{ id: string }> }).events;
+    const needleMatches = (byLiteralSpecialSearch.json() as { events: Array<{ id: string }> })
+      .events;
     expect(needleMatches).toHaveLength(1);
     expect(needleMatches[0]?.id).toBe(createdIds[2]);
 
@@ -365,9 +366,9 @@ describe('Capture Endpoints, Events Query & SSE Stream integration', () => {
       url: `/api/v1/projects/${userA.projectId}/events?q=${createdIds[0]}`,
       headers: { cookie: userA.cookie },
     });
-    expect((byUuidSearch.json() as { events: Array<{ id: string }> }).events.map((e) => e.id)).toEqual([
-      createdIds[0],
-    ]);
+    expect(
+      (byUuidSearch.json() as { events: Array<{ id: string }> }).events.map((e) => e.id),
+    ).toEqual([createdIds[0]]);
 
     // Detail endpoint masks sensitive headers by default & blocks includeSensitive when project disallows
     const detailMasked = await app.inject({
@@ -409,8 +410,11 @@ describe('Capture Endpoints, Events Query & SSE Stream integration', () => {
       headers: { cookie: userA.cookie },
     });
     expect(
-      (detailDefaultMasked.json() as { event: { headers: Record<string, string>; canRevealSensitiveHeaders: boolean } }).event.headers
-        .authorization,
+      (
+        detailDefaultMasked.json() as {
+          event: { headers: Record<string, string>; canRevealSensitiveHeaders: boolean };
+        }
+      ).event.headers.authorization,
     ).toBe('[REDACTED]');
     expect(
       (detailDefaultMasked.json() as { event: { canRevealSensitiveHeaders: boolean } }).event

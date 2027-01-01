@@ -176,7 +176,10 @@ export function filterResponseHeaders(
   return maskSensitiveHeaders(normalized);
 }
 
-function toRequestBodyBuffer(method: ReplayMethod, body: Buffer | string | null | undefined): Buffer | null {
+function toRequestBodyBuffer(
+  method: ReplayMethod,
+  body: Buffer | string | null | undefined,
+): Buffer | null {
   if (method === 'GET' || body === null || body === undefined) {
     return null;
   }
@@ -344,9 +347,7 @@ export async function executeReplayRequest(
       responseTruncated: truncated,
       durationMs,
       errorCategory: isSuccess ? null : 'http_error',
-      errorMessage: isSuccess
-        ? null
-        : `Destination responded with HTTP ${response.statusCode}`,
+      errorMessage: isSuccess ? null : `Destination responded with HTTP ${response.statusCode}`,
     };
   } catch (err) {
     const durationMs = Math.max(0, Math.round(performance.now() - startedAt));

@@ -158,11 +158,17 @@ export const eventRoutes: FastifyPluginAsyncZod<EventRouteOptions> = async (app,
           sort === 'newest'
             ? or(
                 sql`${events.receivedAt} < ${cursorTs}`,
-                and(sql`${events.receivedAt} = ${cursorTs}`, sql`${events.id} < ${decodedCursor.id}::uuid`),
+                and(
+                  sql`${events.receivedAt} = ${cursorTs}`,
+                  sql`${events.id} < ${decodedCursor.id}::uuid`,
+                ),
               )
             : or(
                 sql`${events.receivedAt} > ${cursorTs}`,
-                and(sql`${events.receivedAt} = ${cursorTs}`, sql`${events.id} > ${decodedCursor.id}::uuid`),
+                and(
+                  sql`${events.receivedAt} = ${cursorTs}`,
+                  sql`${events.id} > ${decodedCursor.id}::uuid`,
+                ),
               );
         if (cursorCondition) {
           conditions.push(cursorCondition);
@@ -271,7 +277,9 @@ export const eventRoutes: FastifyPluginAsyncZod<EventRouteOptions> = async (app,
         .from(events)
         .innerJoin(projects, eq(events.projectId, projects.id))
         .innerJoin(captureEndpoints, eq(events.endpointId, captureEndpoints.id))
-        .where(and(eq(events.id, request.params.eventId), eq(projects.ownerId, request.authUser!.id)))
+        .where(
+          and(eq(events.id, request.params.eventId), eq(projects.ownerId, request.authUser!.id)),
+        )
         .limit(1);
 
       if (!row) {
@@ -324,7 +332,9 @@ export const eventRoutes: FastifyPluginAsyncZod<EventRouteOptions> = async (app,
         })
         .from(events)
         .innerJoin(projects, eq(events.projectId, projects.id))
-        .where(and(eq(events.id, request.params.eventId), eq(projects.ownerId, request.authUser!.id)))
+        .where(
+          and(eq(events.id, request.params.eventId), eq(projects.ownerId, request.authUser!.id)),
+        )
         .limit(1);
 
       if (!ownedEvent) {

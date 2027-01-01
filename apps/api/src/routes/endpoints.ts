@@ -228,7 +228,8 @@ export const endpointRoutes: FastifyPluginAsyncZod<EndpointRouteOptions> = async
       preHandler: [requireAuth, requireCsrfOrigin],
       schema: {
         tags: ['endpoints'],
-        summary: 'Rotate an active capture endpoint token, immediately invalidating the previous token',
+        summary:
+          'Rotate an active capture endpoint token, immediately invalidating the previous token',
         params: endpointParamsSchema,
         response: {
           200: z.object({

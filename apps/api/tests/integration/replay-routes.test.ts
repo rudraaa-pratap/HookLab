@@ -374,7 +374,12 @@ describe('Replay, Attempts, Duplicate & Overview Metrics integration', () => {
     });
     expect(err500Res.statusCode).toBe(200);
     const err500Body = err500Res.json() as {
-      attempt: { status: string; httpStatus: number | null; errorCategory: string | null; responseBodyPreview: string | null };
+      attempt: {
+        status: string;
+        httpStatus: number | null;
+        errorCategory: string | null;
+        responseBodyPreview: string | null;
+      };
     };
     expect(err500Body.attempt.status).toBe('failed');
     expect(err500Body.attempt.httpStatus).toBe(500);

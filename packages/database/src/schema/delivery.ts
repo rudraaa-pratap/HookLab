@@ -6,11 +6,7 @@ import { projects } from './core.js';
 export type DeliveryAttemptStatus = 'pending' | 'succeeded' | 'failed';
 
 export type ReplayErrorCategory =
-  | 'ssrf_blocked'
-  | 'timeout'
-  | 'network_error'
-  | 'http_error'
-  | 'invalid_url';
+  'ssrf_blocked' | 'timeout' | 'network_error' | 'http_error' | 'invalid_url';
 
 export const deliveryAttempts = pgTable(
   'delivery_attempts',

@@ -31,11 +31,7 @@ export class SsrfBlockedError extends Error {
   readonly category: 'ssrf_blocked' | 'invalid_url';
   readonly redactedUrl: string;
 
-  constructor(
-    category: 'ssrf_blocked' | 'invalid_url',
-    message: string,
-    redactedUrl: string,
-  ) {
+  constructor(category: 'ssrf_blocked' | 'invalid_url', message: string, redactedUrl: string) {
     super(message);
     this.name = 'SsrfBlockedError';
     this.category = category;
@@ -75,11 +71,7 @@ const ALWAYS_BLOCKED_IPV4_RANGES = new Set<string>([
   'broadcast',
 ]);
 
-const ALWAYS_BLOCKED_IPV6_RANGES = new Set<string>([
-  'linkLocal',
-  'unspecified',
-  'multicast',
-]);
+const ALWAYS_BLOCKED_IPV6_RANGES = new Set<string>(['linkLocal', 'unspecified', 'multicast']);
 
 function normalizeHostname(rawHostname: string): string {
   let host = rawHostname.trim().toLowerCase();
@@ -199,7 +191,10 @@ function isAllowlisted(
   }
 
   for (const allowedIp of allowlist.ips) {
-    if (allowedIp.kind() === addr.kind() && addr.toNormalizedString() === allowedIp.toNormalizedString()) {
+    if (
+      allowedIp.kind() === addr.kind() &&
+      addr.toNormalizedString() === allowedIp.toNormalizedString()
+    ) {
       return true;
     }
   }
@@ -328,7 +323,11 @@ export async function validateAndPinDestination(
 
   const hostname = normalizeHostname(parsed.hostname);
   if (!hostname) {
-    throw new SsrfBlockedError('invalid_url', 'Destination URL must include a hostname', redactedUrl);
+    throw new SsrfBlockedError(
+      'invalid_url',
+      'Destination URL must include a hostname',
+      redactedUrl,
+    );
   }
 
   if (hostname.includes('%')) {
@@ -401,7 +400,8 @@ export async function validateAndPinDestination(
     });
   }
 
-  const preferred = validatedAddresses.find((entry) => entry.family === 4) ?? validatedAddresses[0]!;
+  const preferred =
+    validatedAddresses.find((entry) => entry.family === 4) ?? validatedAddresses[0]!;
 
   return {
     url: parsed,

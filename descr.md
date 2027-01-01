@@ -1076,22 +1076,22 @@ is:
 
 The MVP is ready when all of the following work:
 
--   [ ] A developer can launch the full stack with Docker Compose.
--   [ ] A first user and project can be created.
--   [ ] A capture endpoint can be generated.
--   [ ] An external HTTP request can reach the endpoint.
--   [ ] The request is stored with method, headers, query, body, and
+-   [x] A developer can launch the full stack with Docker Compose.
+-   [x] A first user and project can be created.
+-   [x] A capture endpoint can be generated.
+-   [x] An external HTTP request can reach the endpoint.
+-   [x] The request is stored with method, headers, query, body, and
     timestamp.
--   [ ] The event appears in the dashboard without a manual page
+-   [x] The event appears in the dashboard without a manual page
     refresh.
--   [ ] The event detail view shows readable JSON and raw content.
--   [ ] Invalid and revoked endpoint tokens are rejected.
--   [ ] Request size and rate limits are enforced.
--   [ ] Users cannot access another project's events.
--   [ ] Events can be deleted and expire according to retention
+-   [x] The event detail view shows readable JSON and raw content.
+-   [x] Invalid and revoked endpoint tokens are rejected.
+-   [x] Request size and rate limits are enforced.
+-   [x] Users cannot access another project's events.
+-   [x] Events can be deleted and expire according to retention
     settings.
--   [ ] The app has basic unit, integration, and end-to-end tests.
--   [ ] The README explains setup and a complete test workflow.
+-   [x] The app has basic unit, integration, and end-to-end tests.
+-   [x] The README explains setup and a complete test workflow.
 
 **MVP demo script:**
 

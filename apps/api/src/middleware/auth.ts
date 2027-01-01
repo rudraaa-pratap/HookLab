@@ -108,10 +108,7 @@ export function createAuthMiddleware(db: Database, env: ApiEnv) {
     }
   };
 
-  const rejectMismatchedOriginIfPresent = async (
-    request: FastifyRequest,
-    reply: FastifyReply,
-  ) => {
+  const rejectMismatchedOriginIfPresent = async (request: FastifyRequest, reply: FastifyReply) => {
     if (!MUTATING_METHODS.has(request.method)) {
       return;
     }

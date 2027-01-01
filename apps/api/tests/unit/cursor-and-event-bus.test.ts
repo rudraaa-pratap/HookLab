@@ -3,7 +3,11 @@ import { EventEmitter } from 'node:events';
 import { NOTIFY_CHANNEL } from '@hooklab/shared';
 import { describe, expect, it } from 'vitest';
 import { decodeEventCursor, encodeEventCursor, escapeLikePattern } from '../../src/lib/cursor.js';
-import { EventBus, type EventBusNotification, type PgListenClient } from '../../src/services/event-bus.js';
+import {
+  EventBus,
+  type EventBusNotification,
+  type PgListenClient,
+} from '../../src/services/event-bus.js';
 
 class MockPgListenClient extends EventEmitter implements PgListenClient {
   public connectCalls = 0;
@@ -41,7 +45,9 @@ describe('cursor and ILIKE helpers', () => {
     expect(decodeEventCursor('')).toBeNull();
     expect(decodeEventCursor('not-valid-base64-json')).toBeNull();
     expect(
-      decodeEventCursor(Buffer.from(JSON.stringify({ receivedAt: 'bad', id: 'nope' })).toString('base64url')),
+      decodeEventCursor(
+        Buffer.from(JSON.stringify({ receivedAt: 'bad', id: 'nope' })).toString('base64url'),
+      ),
     ).toBeNull();
     expect(decodeEventCursor('a'.repeat(600))).toBeNull();
   });
