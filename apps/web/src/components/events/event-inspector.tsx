@@ -1,17 +1,19 @@
 'use client';
 
+import type { ReplayPolicyMode } from '@hooklab/shared';
 import {
   AlertCircle,
   ArrowLeft,
   Binary,
   CheckCircle2,
+  CopyPlus,
   ExternalLink,
   Eye,
   EyeOff,
   FileCode2,
-  History,
   Lock,
   Play,
+  RefreshCw,
   Search,
   Terminal,
   Trash2,
@@ -19,6 +21,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import * as React from 'react';
+import { DeliveryAttemptsTimeline } from '@/components/events/delivery-attempts-timeline';
 import { JsonTreeViewer } from '@/components/events/json-tree-viewer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -35,19 +38,25 @@ import {
   formatRelativeTime,
   tryParseJson,
 } from '@/lib/format';
-import type { EventDetailDto } from '@/lib/types';
+import type { DeliveryAttemptDto, EventDetailDto } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-type InspectorTab = 'body' | 'headers' | 'query' | 'metadata';
+type InspectorTab = 'body' | 'headers' | 'query' | 'attempts' | 'metadata';
 type BinaryViewMode = 'hex' | 'base64';
 
 interface EventInspectorProps {
   event: EventDetailDto | null;
   loading: boolean;
   error: string | null;
+  attempts?: DeliveryAttemptDto[];
+  attemptsLoading?: boolean;
+  attemptsError?: string | null;
+  replayPolicyMode?: ReplayPolicyMode | null;
+  onRefreshAttempts?: () => void;
   includeSensitive: boolean;
   onToggleIncludeSensitive: () => void;
   onDelete: (eventId: string) => Promise<void>;
+  onDuplicate?: (eventId: string) => Promise<void>;
   onBack?: () => void;
   standaloneHref?: string;
   layout?: 'stacked' | 'two-column';
@@ -57,9 +66,15 @@ export function EventInspector({
   event,
   loading,
   error,
+  attempts = [],
+  attemptsLoading = false,
+  attemptsError = null,
+  replayPolicyMode = null,
+  onRefreshAttempts,
   includeSensitive,
   onToggleIncludeSensitive,
   onDelete,
+  onDuplicate,
   onBack,
   standaloneHref,
   layout = 'stacked',
@@ -70,11 +85,20 @@ export function EventInspector({
   const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
+  const [duplicating, setDuplicating] = React.useState(false);
+  const [duplicateError, setDuplicateError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     setHeaderSearch('');
     setDeleteError(null);
+    setDuplicateError(null);
   }, [event?.id]);
+
+  React.useEffect(() => {
+    if (layout === 'two-column' && activeTab === 'attempts') {
+      setActiveTab('body');
+    }
+  }, [layout, activeTab]);
 
   const parsedJson = React.useMemo(() => {
     if (!event || event.isBinary) {
@@ -152,6 +176,21 @@ export function EventInspector({
       setDeleteError(err instanceof Error ? err.message : 'Failed to delete event.');
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleDuplicate = async () => {
+    if (!event || !onDuplicate) {
+      return;
+    }
+    setDuplicating(true);
+    setDuplicateError(null);
+    try {
+      await onDuplicate(event.id);
+    } catch (err) {
+      setDuplicateError(err instanceof Error ? err.message : 'Failed to duplicate event.');
+    } finally {
+      setDuplicating(false);
     }
   };
 
@@ -254,22 +293,26 @@ export function EventInspector({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {event.body.length > 0 ? (
-              <CopyButton value={event.body} label="Copy Body" />
-            ) : null}
+            {event.body.length > 0 ? <CopyButton value={event.body} label="Copy Body" /> : null}
             <CopyButton value={curlCommand} label="Copy cURL" />
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              disabled
-              title="Manual Replay Workbench arrives in Phase 3"
-            >
-              <Play className="h-3 w-3" />
-              <span>Replay</span>
-              <Badge variant="muted" className="ml-0.5 px-1 py-0 text-[9px]">
-                Phase 3
-              </Badge>
+            {onDuplicate ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => void handleDuplicate()}
+                disabled={duplicating}
+                title="Create an editable synthetic copy of this event"
+              >
+                <CopyPlus className="h-3 w-3" />
+                <span>{duplicating ? 'Duplicating...' : 'Duplicate'}</span>
+              </Button>
+            ) : null}
+            <Button asChild size="xs" title="Open Replay Workbench">
+              <Link href={`/events/${event.id}/replay`}>
+                <Play className="h-3 w-3" />
+                <span>Replay</span>
+              </Link>
             </Button>
             {standaloneHref ? (
               <Button
@@ -298,6 +341,26 @@ export function EventInspector({
           </div>
         </div>
 
+        {duplicateError ? (
+          <div
+            role="alert"
+            className="mt-3 flex items-center justify-between gap-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-400"
+          >
+            <span className="flex items-center gap-2">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>{duplicateError}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setDuplicateError(null)}
+              aria-label="Dismiss duplicate error"
+              className="text-rose-400 hover:text-rose-300"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : null}
+
         {/* Segmented Inspector Tabs (shown in header when stacked) */}
         {layout === 'stacked' ? (
           <div className="mt-4 flex flex-wrap items-center gap-1 border-t border-[var(--border)] pt-3">
@@ -310,6 +373,11 @@ export function EventInspector({
                 },
                 { key: 'headers', label: 'Headers', badge: String(headerCount) },
                 { key: 'query', label: 'Query', badge: String(queryCount) },
+                {
+                  key: 'attempts',
+                  label: 'Attempts',
+                  badge: attemptsLoading && attempts.length === 0 ? '…' : String(attempts.length),
+                },
                 { key: 'metadata', label: 'Raw & Metadata' },
               ] as const
             ).map((tab) => {
@@ -341,23 +409,21 @@ export function EventInspector({
 
       {/* Main Content Area */}
       {(() => {
-        const metadataRows = (
+        const metadataRows = [
+          ['Event ID', event.id],
+          ['Endpoint', `${event.endpointName} (${event.endpointId})`],
+          ['Method & Path', `${event.method} ${event.path}`],
+          ['Detected Event Type', event.detectedEventType ?? '—'],
+          ['Content-Type', event.contentType ?? '—'],
+          ['Source IP', event.sourceIp ?? 'Not recorded'],
           [
-            ['Event ID', event.id],
-            ['Endpoint', `${event.endpointName} (${event.endpointId})`],
-            ['Method & Path', `${event.method} ${event.path}`],
-            ['Detected Event Type', event.detectedEventType ?? '—'],
-            ['Content-Type', event.contentType ?? '—'],
-            ['Source IP', event.sourceIp ?? 'Not recorded'],
-            [
-              'Body Size',
-              `${event.bodySize.toLocaleString()} bytes (${formatBytes(event.bodySize)})`,
-            ],
-            ['Body Encoding', event.bodyEncoding],
-            ['Body SHA-256', event.bodySha256],
-            ['Received (UTC)', formatPreciseUtc(event.receivedAt)],
-          ] as const
-        );
+            'Body Size',
+            `${event.bodySize.toLocaleString()} bytes (${formatBytes(event.bodySize)})`,
+          ],
+          ['Body Encoding', event.bodyEncoding],
+          ['Body SHA-256', event.bodySha256],
+          ['Received (UTC)', formatPreciseUtc(event.receivedAt)],
+        ] as const;
 
         const rawRequestPanel = (
           <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--bg)]">
@@ -553,7 +619,10 @@ export function EventInspector({
                               <td className="px-3.5 py-2 align-top font-mono text-[var(--fg-secondary)]">
                                 <div className="space-y-1">
                                   {values.map((item, idx) => (
-                                    <div key={idx} className="flex items-start justify-between gap-2">
+                                    <div
+                                      key={idx}
+                                      className="flex items-start justify-between gap-2"
+                                    >
                                       <span className="break-all">
                                         {item === '[REDACTED]' ? (
                                           <Badge variant="muted">[REDACTED]</Badge>
@@ -613,6 +682,18 @@ export function EventInspector({
               )
             ) : null}
 
+            {activeTab === 'attempts' && layout === 'stacked' ? (
+              <DeliveryAttemptsTimeline
+                eventId={event.id}
+                attempts={attempts}
+                loading={attemptsLoading}
+                error={attemptsError}
+                policyMode={replayPolicyMode}
+                onRefresh={onRefreshAttempts}
+                variant="full"
+              />
+            ) : null}
+
             {activeTab === 'metadata' ? (
               layout === 'two-column' ? (
                 rawRequestPanel
@@ -668,7 +749,9 @@ export function EventInspector({
                           key={label}
                           className="grid grid-cols-[110px_minmax(0,1fr)] items-baseline gap-2 px-3 py-1.5"
                         >
-                          <dt className="text-[11px] font-medium text-[var(--fg-muted)]">{label}</dt>
+                          <dt className="text-[11px] font-medium text-[var(--fg-muted)]">
+                            {label}
+                          </dt>
                           <dd className="font-mono text-[11px] text-[var(--fg-secondary)] break-all">
                             {val}
                           </dd>
@@ -679,25 +762,46 @@ export function EventInspector({
                 </div>
 
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
-                      Delivery Attempts
-                    </h3>
-                    <Badge variant="muted" className="text-[10px]">
-                      Phase 3
-                    </Badge>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+                        Delivery Attempts
+                      </h3>
+                      <Badge variant="muted" className="px-1.5 py-0 text-[10px]">
+                        {attempts.length}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {onRefreshAttempts ? (
+                        <button
+                          type="button"
+                          onClick={onRefreshAttempts}
+                          disabled={attemptsLoading}
+                          aria-label="Refresh delivery attempts"
+                          title="Refresh delivery attempts"
+                          className="rounded p-1 text-[var(--fg-muted)] transition-colors hover:bg-[var(--bg-muted)] hover:text-[var(--fg)] disabled:opacity-50"
+                        >
+                          <RefreshCw className={cn('h-3 w-3', attemptsLoading && 'animate-spin')} />
+                        </button>
+                      ) : null}
+                      <Link
+                        href={`/events/${event.id}/replay`}
+                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-emerald-400 transition-colors hover:bg-emerald-500/10"
+                      >
+                        <Play className="h-2.5 w-2.5" />
+                        <span>Replay</span>
+                      </Link>
+                    </div>
                   </div>
-                  <div className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg)] p-3.5 text-center">
-                    <span className="mx-auto flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg-muted)] text-[var(--fg-muted)]">
-                      <History className="h-3.5 w-3.5" />
-                    </span>
-                    <p className="mt-2 text-xs font-medium text-[var(--fg-secondary)]">
-                      No delivery attempts yet
-                    </p>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--fg-muted)]">
-                      Manual replay workbench and recorded attempt history arrive in Phase 3.
-                    </p>
-                  </div>
+                  <DeliveryAttemptsTimeline
+                    eventId={event.id}
+                    attempts={attempts}
+                    loading={attemptsLoading}
+                    error={attemptsError}
+                    policyMode={replayPolicyMode}
+                    onRefresh={onRefreshAttempts}
+                    variant="compact"
+                  />
                 </div>
 
                 <div className="flex items-start gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-[11px] leading-relaxed text-[var(--fg-muted)]">

@@ -1,4 +1,9 @@
-import { HOP_BY_HOP_HEADERS, type ReplayMethod } from '@hooklab/shared';
+import {
+  HOP_BY_HOP_HEADERS,
+  type DeliveryAttemptStatus,
+  type ReplayErrorCategory,
+  type ReplayMethod,
+} from '@hooklab/shared';
 import type { EventDetailDto, HeaderOrQueryValue } from '@/lib/types';
 
 export function formatBytes(bytes: number): string {
@@ -285,4 +290,44 @@ export function buildReplayCurlCommand(options: BuildReplayCurlOptions): string 
   }
 
   return parts.join(' \\\n  ');
+}
+
+export function formatErrorCategoryLabel(category: ReplayErrorCategory): string {
+  switch (category) {
+    case 'ssrf_blocked':
+      return 'SSRF Blocked';
+    case 'timeout':
+      return 'Timed Out';
+    case 'http_error':
+      return 'HTTP Error';
+    case 'network_error':
+      return 'Network Error';
+    case 'invalid_url':
+      return 'Invalid URL';
+  }
+}
+
+export function getHttpStatusBadgeVariant(
+  httpStatus: number | null,
+  attemptStatus: DeliveryAttemptStatus,
+): 'success' | 'warning' | 'danger' | 'info' | 'muted' {
+  if (httpStatus === null) {
+    if (attemptStatus === 'succeeded') {
+      return 'success';
+    }
+    if (attemptStatus === 'pending') {
+      return 'warning';
+    }
+    return 'danger';
+  }
+  if (httpStatus >= 200 && httpStatus < 300) {
+    return 'success';
+  }
+  if (httpStatus >= 300 && httpStatus < 400) {
+    return 'info';
+  }
+  if (httpStatus >= 400 && httpStatus < 500) {
+    return 'warning';
+  }
+  return 'danger';
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { ALLOWED_INGEST_METHODS } from '@hooklab/shared';
+import { ALLOWED_INGEST_METHODS, type ReplayPolicyMode } from '@hooklab/shared';
 import {
   AlertCircle,
   ArrowDownUp,
@@ -25,9 +25,10 @@ import { Input } from '@/components/ui/input';
 import { MethodBadge } from '@/components/ui/method-badge';
 import { StatusDot, type StatusTone } from '@/components/ui/status-dot';
 import { useEventStream, type StreamConnectionState } from '@/hooks/use-event-stream';
-import { ApiClientError, apiRequest } from '@/lib/api-client';
+import { ApiClientError, apiRequest, duplicateEvent, listEventAttempts } from '@/lib/api-client';
 import { formatBytes, formatExactTime, formatRelativeTime } from '@/lib/format';
 import type {
+  DeliveryAttemptDto,
   EndpointDto,
   EventDetailDto,
   EventSummaryDto,
@@ -44,6 +45,8 @@ interface EventsWorkspaceProps {
   initialHasMore: boolean;
   initialSelectedEventId: string | null;
   initialEventDetail: EventDetailDto | null;
+  initialAttempts?: DeliveryAttemptDto[];
+  initialPolicyMode?: ReplayPolicyMode | null;
   initialFilters: {
     endpointId: string;
     method: string;
@@ -99,6 +102,8 @@ export function EventsWorkspace({
   initialHasMore,
   initialSelectedEventId,
   initialEventDetail,
+  initialAttempts = [],
+  initialPolicyMode = null,
   initialFilters,
 }: EventsWorkspaceProps) {
   const router = useRouter();
@@ -134,6 +139,10 @@ export function EventsWorkspace({
   );
   const [detailLoading, setDetailLoading] = React.useState(false);
   const [detailError, setDetailError] = React.useState<string | null>(null);
+  const [attempts, setAttempts] = React.useState<DeliveryAttemptDto[]>(initialAttempts);
+  const [attemptsLoading, setAttemptsLoading] = React.useState(false);
+  const [attemptsError, setAttemptsError] = React.useState<string | null>(null);
+  const [policyMode, setPolicyMode] = React.useState<ReplayPolicyMode | null>(initialPolicyMode);
   const [includeSensitive, setIncludeSensitive] = React.useState(false);
   const [mobileShowInspector, setMobileShowInspector] = React.useState(
     Boolean(initialSelectedEventId),
@@ -144,6 +153,9 @@ export function EventsWorkspace({
   const searchInputRef = React.useRef<HTMLInputElement | null>(null);
   const hasMountedFiltersRef = React.useRef(false);
   const streamRefreshTimerRef = React.useRef<number | null>(null);
+  const attemptsSsrEventIdRef = React.useRef<string | null>(
+    initialEventDetail ? initialEventDetail.id : null,
+  );
 
   // Sync when project changes via SSR refresh
   React.useEffect(() => {
@@ -152,9 +164,13 @@ export function EventsWorkspace({
     setHasMore(initialHasMore);
     setSelectedEventId(initialSelectedEventId);
     setSelectedDetail(initialEventDetail);
+    setAttempts(initialAttempts);
+    setPolicyMode(initialPolicyMode);
+    attemptsSsrEventIdRef.current = initialEventDetail ? initialEventDetail.id : null;
     setIncludeSensitive(false);
     setListError(null);
     setDetailError(null);
+    setAttemptsError(null);
   }, [
     project.id,
     initialEvents,
@@ -162,6 +178,8 @@ export function EventsWorkspace({
     initialHasMore,
     initialSelectedEventId,
     initialEventDetail,
+    initialAttempts,
+    initialPolicyMode,
   ]);
 
   // Debounce search input
@@ -361,13 +379,77 @@ export function EventsWorkspace({
     };
   }, [selectedEventId, includeSensitive, selectedDetail]);
 
+  const fetchAttemptsForEvent = React.useCallback(
+    async (eventId: string, options: { silent?: boolean } = {}) => {
+      if (!options.silent) {
+        setAttemptsLoading(true);
+      }
+      setAttemptsError(null);
+      try {
+        const data = await listEventAttempts(eventId);
+        setAttempts(data.attempts);
+        setPolicyMode(data.replayPolicyMode);
+      } catch (err) {
+        setAttemptsError(
+          err instanceof ApiClientError ? err.message : 'Unable to load delivery attempts.',
+        );
+      } finally {
+        setAttemptsLoading(false);
+      }
+    },
+    [],
+  );
+
+  // Fetch delivery attempts whenever the selected event changes
+  React.useEffect(() => {
+    if (!selectedEventId) {
+      setAttempts([]);
+      setAttemptsError(null);
+      return;
+    }
+
+    if (attemptsSsrEventIdRef.current === selectedEventId) {
+      attemptsSsrEventIdRef.current = null;
+      return;
+    }
+
+    let cancelled = false;
+    setAttemptsLoading(true);
+    setAttemptsError(null);
+
+    listEventAttempts(selectedEventId)
+      .then((data) => {
+        if (!cancelled) {
+          setAttempts(data.attempts);
+          setPolicyMode(data.replayPolicyMode);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setAttempts([]);
+          setAttemptsError(
+            err instanceof ApiClientError ? err.message : 'Unable to load delivery attempts.',
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setAttemptsLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedEventId]);
+
   const handleSelectEvent = React.useCallback((eventId: string) => {
     setSelectedEventId(eventId);
     setIncludeSensitive(false);
     setMobileShowInspector(true);
   }, []);
 
-  // Keyboard shortcuts: / focuses search, j/k or ArrowDown/ArrowUp navigate events, Enter opens permalink
+  // Keyboard shortcuts: / focuses search, j/k or ArrowDown/ArrowUp navigate events, Enter opens permalink, r opens replay
   React.useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -404,6 +486,15 @@ export function EventsWorkspace({
         if (prevEvent) {
           handleSelectEvent(prevEvent.id);
         }
+      } else if (
+        event.key === 'r' &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        selectedEventId
+      ) {
+        event.preventDefault();
+        router.push(`/events/${selectedEventId}/replay`);
       } else if (
         event.key === 'Enter' &&
         selectedEventId &&
@@ -446,6 +537,11 @@ export function EventsWorkspace({
         void fetchEventsList({ silent: true });
       }, 120);
     },
+    onAttemptUpdated: (payload) => {
+      if (selectedEventId && payload.eventId === selectedEventId) {
+        void fetchAttemptsForEvent(selectedEventId, { silent: true });
+      }
+    },
   });
 
   const handleDeleteEvent = async (eventId: string) => {
@@ -458,11 +554,33 @@ export function EventsWorkspace({
         setSelectedEventId(nextCandidate?.id ?? null);
         if (!nextCandidate) {
           setSelectedDetail(null);
+          setAttempts([]);
           setMobileShowInspector(false);
         }
       }
       return remaining;
     });
+  };
+
+  const handleDuplicateEvent = async (eventId: string) => {
+    const res = await duplicateEvent(eventId);
+    const created = res.event;
+    attemptsSsrEventIdRef.current = created.id;
+    setSelectedEventId(created.id);
+    setSelectedDetail(created);
+    setAttempts([]);
+    setAttemptsError(null);
+    setIncludeSensitive(false);
+    setMobileShowInspector(true);
+    setRecentIds((curr) => ({ ...curr, [created.id]: true }));
+    window.setTimeout(() => {
+      setRecentIds((curr) => {
+        const copy = { ...curr };
+        delete copy[created.id];
+        return copy;
+      });
+    }, 2400);
+    void fetchEventsList({ silent: true });
   };
 
   const activeFiltersCount =
@@ -612,7 +730,10 @@ export function EventsWorkspace({
                         }
                         size="xs"
                         onClick={() => {
-                          applyPresetRange(preset.hours, preset.hours === null ? null : preset.label);
+                          applyPresetRange(
+                            preset.hours,
+                            preset.hours === null ? null : preset.label,
+                          );
                           close();
                         }}
                       >
@@ -897,9 +1018,17 @@ export function EventsWorkspace({
             event={selectedDetail}
             loading={detailLoading}
             error={detailError}
+            attempts={attempts}
+            attemptsLoading={attemptsLoading}
+            attemptsError={attemptsError}
+            replayPolicyMode={policyMode}
+            onRefreshAttempts={
+              selectedEventId ? () => void fetchAttemptsForEvent(selectedEventId) : undefined
+            }
             includeSensitive={includeSensitive}
             onToggleIncludeSensitive={() => setIncludeSensitive((prev) => !prev)}
             onDelete={handleDeleteEvent}
+            onDuplicate={handleDuplicateEvent}
             onBack={() => setMobileShowInspector(false)}
             standaloneHref={selectedEventId ? `/events/${selectedEventId}` : undefined}
           />

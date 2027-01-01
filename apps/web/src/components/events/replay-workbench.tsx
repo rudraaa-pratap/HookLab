@@ -4,7 +4,6 @@ import {
   ALLOWED_REPLAY_METHODS,
   DEFAULT_REPLAY_TIMEOUT_MS,
   HOP_BY_HOP_HEADERS,
-  type ReplayErrorCategory,
   type ReplayMethod,
   type ReplayPolicyMode,
   RESPONSE_PREVIEW_MAX_BYTES,
@@ -43,8 +42,10 @@ import { ApiClientError, getEventDetail, replayEvent } from '@/lib/api-client';
 import {
   buildReplayCurlCommand,
   formatBytes,
+  formatErrorCategoryLabel,
   formatExactTime,
   formatRelativeTime,
+  getHttpStatusBadgeVariant,
   tryParseJson,
 } from '@/lib/format';
 import type { DeliveryAttemptDto, EventDetailDto, HeaderOrQueryValue } from '@/lib/types';
@@ -241,40 +242,6 @@ function analyzeDestinationUrl(
   }
 
   return null;
-}
-
-function formatErrorCategoryLabel(category: ReplayErrorCategory): string {
-  switch (category) {
-    case 'ssrf_blocked':
-      return 'SSRF Blocked';
-    case 'timeout':
-      return 'Timed Out';
-    case 'http_error':
-      return 'HTTP Error';
-    case 'network_error':
-      return 'Network Error';
-    case 'invalid_url':
-      return 'Invalid URL';
-  }
-}
-
-function getHttpStatusBadgeVariant(
-  httpStatus: number | null,
-  attemptStatus: DeliveryAttemptDto['status'],
-): 'success' | 'warning' | 'danger' | 'info' | 'muted' {
-  if (httpStatus === null) {
-    return attemptStatus === 'succeeded' ? 'success' : 'danger';
-  }
-  if (httpStatus >= 200 && httpStatus < 300) {
-    return 'success';
-  }
-  if (httpStatus >= 300 && httpStatus < 400) {
-    return 'info';
-  }
-  if (httpStatus >= 400 && httpStatus < 500) {
-    return 'warning';
-  }
-  return 'danger';
 }
 
 export function ReplayWorkbench({

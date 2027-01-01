@@ -26,7 +26,13 @@ export function OverviewView({ project, overview, endpoints }: OverviewViewProps
     eventsLast24h: 0,
     activeEndpoints: endpoints.filter((endpoint) => endpoint.isActive).length,
     revokedEndpoints: endpoints.filter((endpoint) => !endpoint.isActive).length,
+    totalAttempts: 0,
+    succeededAttempts: 0,
+    failedAttempts: 0,
   };
+  const totalAttempts = metrics.totalAttempts ?? 0;
+  const succeededAttempts = metrics.succeededAttempts ?? 0;
+  const failedAttempts = metrics.failedAttempts ?? 0;
   const recentEvents = overview?.recentEvents ?? [];
   const activeEndpoints = endpoints.filter((endpoint) => endpoint.isActive);
   const firstEndpointWithUrl = activeEndpoints.find((endpoint) => endpoint.captureUrl !== null);
@@ -36,6 +42,8 @@ export function OverviewView({ project, overview, endpoints }: OverviewViewProps
     metrics.totalEvents > 0
       ? Math.round((metrics.eventsLast24h / metrics.totalEvents) * 100)
       : null;
+  const replaySuccessRate =
+    totalAttempts > 0 ? Math.round((succeededAttempts / totalAttempts) * 100) : null;
 
   return (
     <div className="animate-fade-in mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-8 sm:py-7">
@@ -75,9 +83,9 @@ export function OverviewView({ project, overview, endpoints }: OverviewViewProps
       {/* Unified KPI Strip */}
       <section
         aria-label="Project metrics"
-        className="grid grid-cols-2 divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] lg:grid-cols-4 lg:divide-x lg:divide-y-0"
+        className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--border)] sm:grid-cols-3 lg:grid-cols-6"
       >
-        <div className="p-4 sm:px-5 sm:py-4">
+        <div className="bg-[var(--bg-elevated)] p-4">
           <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--fg-muted)]">
             Total Captured
           </div>
@@ -92,7 +100,7 @@ export function OverviewView({ project, overview, endpoints }: OverviewViewProps
           </div>
         </div>
 
-        <div className="p-4 sm:px-5 sm:py-4">
+        <div className="bg-[var(--bg-elevated)] p-4">
           <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--fg-muted)]">
             Last 24 Hours
           </div>
@@ -102,14 +110,14 @@ export function OverviewView({ project, overview, endpoints }: OverviewViewProps
             </span>
             {share24h !== null ? (
               <Badge variant="success" className="text-[10px]">
-                {share24h}% of total
+                {share24h}%
               </Badge>
             ) : null}
           </div>
           <div className="mt-1 text-[11px] text-[var(--fg-muted)]">Rolling 24h ingest volume</div>
         </div>
 
-        <div className="p-4 sm:px-5 sm:py-4">
+        <div className="bg-[var(--bg-elevated)] p-4">
           <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--fg-muted)]">
             <StatusDot tone="live" />
             <span>Active Endpoints</span>
@@ -123,7 +131,7 @@ export function OverviewView({ project, overview, endpoints }: OverviewViewProps
           <div className="mt-1 text-[11px] text-[var(--fg-muted)]">Ready for HTTP ingestion</div>
         </div>
 
-        <div className="p-4 sm:px-5 sm:py-4">
+        <div className="bg-[var(--bg-elevated)] p-4">
           <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--fg-muted)]">
             <StatusDot tone="muted" />
             <span>Revoked</span>
@@ -135,6 +143,44 @@ export function OverviewView({ project, overview, endpoints }: OverviewViewProps
             <span className="text-xs text-[var(--fg-muted)]">disabled</span>
           </div>
           <div className="mt-1 text-[11px] text-[var(--fg-muted)]">Historical events retained</div>
+        </div>
+
+        <div className="bg-[var(--bg-elevated)] p-4">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--fg-muted)]">
+            <StatusDot tone="live" />
+            <span>Replays Passed</span>
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="font-mono text-2xl font-semibold tracking-tight text-emerald-400 tabular-nums">
+              {succeededAttempts.toLocaleString()}
+            </span>
+            {replaySuccessRate !== null ? (
+              <Badge variant="success" className="text-[10px]">
+                {replaySuccessRate}%
+              </Badge>
+            ) : null}
+          </div>
+          <div className="mt-1 text-[11px] text-[var(--fg-muted)]">
+            of {totalAttempts.toLocaleString()} {totalAttempts === 1 ? 'attempt' : 'attempts'}
+          </div>
+        </div>
+
+        <div className="bg-[var(--bg-elevated)] p-4">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-[var(--fg-muted)]">
+            <StatusDot tone={failedAttempts > 0 ? 'danger' : 'muted'} />
+            <span>Replays Failed</span>
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span
+              className={`font-mono text-2xl font-semibold tracking-tight tabular-nums ${
+                failedAttempts > 0 ? 'text-rose-400' : 'text-[var(--fg)]'
+              }`}
+            >
+              {failedAttempts.toLocaleString()}
+            </span>
+            <span className="text-xs text-[var(--fg-muted)]">failed</span>
+          </div>
+          <div className="mt-1 text-[11px] text-[var(--fg-muted)]">SSRF, timeout, or non-2xx</div>
         </div>
       </section>
 

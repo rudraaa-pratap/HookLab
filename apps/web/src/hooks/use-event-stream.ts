@@ -5,27 +5,45 @@ import * as React from 'react';
 export type StreamConnectionState = 'connecting' | 'live' | 'reconnecting' | 'paused';
 
 export interface StreamEventPayload {
-  type: string;
+  type: 'event.created';
   eventId: string;
   projectId: string;
   endpointId: string;
 }
 
+export interface StreamAttemptPayload {
+  type: 'attempt.updated';
+  attemptId: string;
+  eventId: string;
+  projectId: string;
+}
+
 interface UseEventStreamOptions {
   projectId: string | null;
   enabled: boolean;
-  onEventCreated: (payload: StreamEventPayload) => void;
+  onEventCreated?: (payload: StreamEventPayload) => void;
+  onAttemptUpdated?: (payload: StreamAttemptPayload) => void;
 }
 
-export function useEventStream({ projectId, enabled, onEventCreated }: UseEventStreamOptions) {
+export function useEventStream({
+  projectId,
+  enabled,
+  onEventCreated,
+  onAttemptUpdated,
+}: UseEventStreamOptions) {
   const [status, setStatus] = React.useState<StreamConnectionState>(
     enabled ? 'connecting' : 'paused',
   );
-  const callbackRef = React.useRef(onEventCreated);
+  const createdCallbackRef = React.useRef(onEventCreated);
+  const attemptCallbackRef = React.useRef(onAttemptUpdated);
 
   React.useEffect(() => {
-    callbackRef.current = onEventCreated;
+    createdCallbackRef.current = onEventCreated;
   }, [onEventCreated]);
+
+  React.useEffect(() => {
+    attemptCallbackRef.current = onAttemptUpdated;
+  }, [onAttemptUpdated]);
 
   React.useEffect(() => {
     if (!enabled || !projectId) {
@@ -43,24 +61,31 @@ export function useEventStream({ projectId, enabled, onEventCreated }: UseEventS
     const handleCreated = (event: MessageEvent<string>) => {
       try {
         const parsed = JSON.parse(event.data) as StreamEventPayload;
-        callbackRef.current(parsed);
+        createdCallbackRef.current?.(parsed);
+      } catch {
+        // Ignore malformed SSE payload frames.
+      }
+    };
+
+    const handleAttemptUpdated = (event: MessageEvent<string>) => {
+      try {
+        const parsed = JSON.parse(event.data) as StreamAttemptPayload;
+        attemptCallbackRef.current?.(parsed);
       } catch {
         // Ignore malformed SSE payload frames.
       }
     };
 
     source.addEventListener('event.created', handleCreated);
+    source.addEventListener('attempt.updated', handleAttemptUpdated);
 
     source.onerror = () => {
-      if (source.readyState === EventSource.CLOSED) {
-        setStatus('reconnecting');
-      } else {
-        setStatus('reconnecting');
-      }
+      setStatus('reconnecting');
     };
 
     return () => {
       source.removeEventListener('event.created', handleCreated);
+      source.removeEventListener('attempt.updated', handleAttemptUpdated);
       source.close();
     };
   }, [projectId, enabled]);

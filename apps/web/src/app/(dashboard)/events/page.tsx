@@ -3,7 +3,13 @@ import { EventsWorkspace } from '@/components/events/events-workspace';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { getServerAuthContext, serverApiFetch } from '@/lib/server-api';
-import type { EndpointDto, EventDetailDto, ListEventsResponse } from '@/lib/types';
+import type {
+  DeliveryAttemptDto,
+  EndpointDto,
+  EventDetailDto,
+  ListAttemptsResponse,
+  ListEventsResponse,
+} from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,12 +99,23 @@ export default async function EventsPage({ searchParams }: EventsPageProps) {
   const requestedEventId = resolvedSearch.eventId ?? initialEvents[0]?.id ?? null;
 
   let initialEventDetail: EventDetailDto | null = null;
+  let initialAttempts: DeliveryAttemptDto[] = [];
+  let initialPolicyMode: ListAttemptsResponse['replayPolicyMode'] | null = null;
+
   if (requestedEventId) {
-    const detailPayload = await serverApiFetch<{ ok: true; event: EventDetailDto }>(
-      `/api/v1/events/${requestedEventId}`,
-      auth.cookieHeader,
-    );
+    const [detailPayload, attemptsPayload] = await Promise.all([
+      serverApiFetch<{ ok: true; event: EventDetailDto }>(
+        `/api/v1/events/${requestedEventId}`,
+        auth.cookieHeader,
+      ),
+      serverApiFetch<ListAttemptsResponse>(
+        `/api/v1/events/${requestedEventId}/attempts`,
+        auth.cookieHeader,
+      ),
+    ]);
     initialEventDetail = detailPayload?.event ?? null;
+    initialAttempts = attemptsPayload?.attempts ?? [];
+    initialPolicyMode = attemptsPayload?.replayPolicyMode ?? null;
   }
 
   return (
@@ -112,6 +129,8 @@ export default async function EventsPage({ searchParams }: EventsPageProps) {
         initialEventDetail?.id ?? (resolvedSearch.eventId ? requestedEventId : null)
       }
       initialEventDetail={initialEventDetail}
+      initialAttempts={initialAttempts}
+      initialPolicyMode={initialPolicyMode}
       initialFilters={{ endpointId, method, q, sort, from, to }}
     />
   );

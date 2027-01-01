@@ -4,7 +4,7 @@ import { StandaloneEventView } from '@/components/events/standalone-event-view';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { getServerAuthContext, serverApiFetch } from '@/lib/server-api';
-import type { EventDetailDto } from '@/lib/types';
+import type { EventDetailDto, ListAttemptsResponse } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,10 +19,13 @@ export default async function EventDetailPage({
   }
 
   const { eventId } = await params;
-  const payload = await serverApiFetch<{ ok: true; event: EventDetailDto }>(
-    `/api/v1/events/${eventId}`,
-    auth.cookieHeader,
-  );
+  const [payload, attemptsPayload] = await Promise.all([
+    serverApiFetch<{ ok: true; event: EventDetailDto }>(
+      `/api/v1/events/${eventId}`,
+      auth.cookieHeader,
+    ),
+    serverApiFetch<ListAttemptsResponse>(`/api/v1/events/${eventId}/attempts`, auth.cookieHeader),
+  ]);
 
   if (!payload?.event) {
     return (
@@ -48,5 +51,11 @@ export default async function EventDetailPage({
     );
   }
 
-  return <StandaloneEventView initialEvent={payload.event} />;
+  return (
+    <StandaloneEventView
+      initialEvent={payload.event}
+      initialAttempts={attemptsPayload?.attempts ?? []}
+      initialPolicyMode={attemptsPayload?.replayPolicyMode ?? null}
+    />
+  );
 }
