@@ -7,8 +7,9 @@
     "build": "next build",
     "dev": "next dev --port 3000",
     "start": "next start --port 3000",
-    "lint": "eslint src",
-    "typecheck": "tsc --noEmit"
+    "lint": "eslint src e2e",
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -30,6 +31,7 @@
   },
   "devDependencies": {
     "@hooklab/config": "workspace:*",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4.0.14",
     "@types/node": "^22.14.0",
     "@types/react": "^19.0.10",
