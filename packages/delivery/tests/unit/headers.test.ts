@@ -4,7 +4,7 @@ import {
   getHeaderFirstValue,
   maskSensitiveHeaders,
   normalizeHeaders,
-} from '../../src/lib/headers.js';
+} from '../../src/headers.js';
 
 describe('header normalization and redaction detection', () => {
   it('lowercases header keys and preserves multi-value arrays', () => {

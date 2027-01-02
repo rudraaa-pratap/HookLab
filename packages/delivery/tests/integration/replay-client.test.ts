@@ -1,7 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { executeReplayRequest } from '../../src/services/replay-client.js';
+import { executeReplayRequest } from '../../src/replay-client.js';
 
 interface RecordedRequest {
   method: string | undefined;

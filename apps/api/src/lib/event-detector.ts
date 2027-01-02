@@ -1,6 +1,6 @@
 import type { StoredHeaders } from '@hooklab/database';
+import { getHeaderFirstValue } from '@hooklab/delivery';
 import { EVENT_DETECT_JSON_MAX_BYTES } from '@hooklab/shared';
-import { getHeaderFirstValue } from './headers.js';
 
 const HEADER_EVENT_KEYS = ['x-event-type', 'x-github-event', 'x-shopify-topic'] as const;
 const MAX_DETECTED_EVENT_TYPE_LENGTH = 200;

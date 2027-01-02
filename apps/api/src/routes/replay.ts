@@ -11,6 +11,15 @@ import {
   type StoredHeaders,
 } from '@hooklab/database';
 import {
+  type DnsLookupAllFn,
+  executeReplayRequest,
+  findRedactedHeaderKeys,
+  getHeaderFirstValue,
+  maskSensitiveHeaders,
+  redactDestinationUrl,
+  sanitizeReplayRequestHeaders,
+} from '@hooklab/delivery';
+import {
   ALLOWED_REPLAY_METHODS,
   type ApiEnv,
   REPLAY_POLICY_MODES,
@@ -20,11 +29,6 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { inspectBody } from '../lib/body.js';
 import { detectEventType } from '../lib/event-detector.js';
-import {
-  findRedactedHeaderKeys,
-  getHeaderFirstValue,
-  maskSensitiveHeaders,
-} from '../lib/headers.js';
 import {
   apiErrorSchema,
   deliveryAttemptDtoSchema,
@@ -36,8 +40,6 @@ import {
 } from '../lib/schemas.js';
 import { createAuthMiddleware } from '../middleware/auth.js';
 import { emitEventBusNotification } from '../services/event-bus.js';
-import { executeReplayRequest, sanitizeReplayRequestHeaders } from '../services/replay-client.js';
-import { type DnsLookupAllFn, redactDestinationUrl } from '../services/ssrf-guard.js';
 
 interface ReplayRouteOptions {
   db: Database;

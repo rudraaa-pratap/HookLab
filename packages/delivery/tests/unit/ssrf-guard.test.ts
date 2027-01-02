@@ -1,15 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  filterResponseHeaders,
-  sanitizeReplayRequestHeaders,
-} from '../../src/services/replay-client.js';
+import { filterResponseHeaders, sanitizeReplayRequestHeaders } from '../../src/replay-client.js';
 import {
   isIpAddressAllowed,
   redactDestinationUrl,
   ReplayNetworkError,
   SsrfBlockedError,
   validateAndPinDestination,
-} from '../../src/services/ssrf-guard.js';
+} from '../../src/ssrf-guard.js';
 
 describe('SSRF Guard & URL/Header Sanitization', () => {
   describe('redactDestinationUrl', () => {
@@ -181,6 +178,8 @@ describe('SSRF Guard & URL/Header Sanitization', () => {
           'Content-Type': 'application/json',
           'X-Stripe-Signature': 't=1,v1=abc',
           'X-HookLab-Replay': 'false',
+          'X-HookLab-Delivery-Id': 'spoofed-job',
+          'X-HookLab-Attempt': '99',
         },
         'evt-123',
       );
@@ -190,6 +189,22 @@ describe('SSRF Guard & URL/Header Sanitization', () => {
         'x-stripe-signature': 't=1,v1=abc',
         'x-hooklab-replay': 'true',
         'x-hooklab-event-id': 'evt-123',
+      });
+    });
+
+    it('injects delivery job and attempt headers when provided', () => {
+      const sanitized = sanitizeReplayRequestHeaders(
+        { 'Content-Type': 'application/json' },
+        'evt-123',
+        { deliveryJobId: 'job-456', attemptNumber: 2 },
+      );
+
+      expect(sanitized).toEqual({
+        'content-type': 'application/json',
+        'x-hooklab-replay': 'true',
+        'x-hooklab-event-id': 'evt-123',
+        'x-hooklab-delivery-id': 'job-456',
+        'x-hooklab-attempt': '2',
       });
     });
 

@@ -7,13 +7,13 @@ import {
   events,
   type StoredQuery,
 } from '@hooklab/database';
+import { findRedactedHeaderKeys, getHeaderFirstValue, normalizeHeaders } from '@hooklab/delivery';
 import { ALLOWED_INGEST_METHODS, type ApiEnv } from '@hooklab/shared';
 import rateLimit from '@fastify/rate-limit';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { inspectBody } from '../lib/body.js';
 import { detectEventType } from '../lib/event-detector.js';
-import { findRedactedHeaderKeys, getHeaderFirstValue, normalizeHeaders } from '../lib/headers.js';
 import { hashToken } from '../lib/token.js';
 import { emitEventBusNotification } from '../services/event-bus.js';
 

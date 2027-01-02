@@ -18,11 +18,10 @@
     "@fastify/rate-limit": "^11.3.1",
     "@fastify/swagger": "^9.4.2",
     "@hooklab/database": "workspace:*",
+    "@hooklab/delivery": "workspace:*",
     "@hooklab/shared": "workspace:*",
     "fastify": "^5.2.2",
     "fastify-type-provider-zod": "^4.0.2",
-    "ipaddr.js": "^2.5.0",
-    "undici": "^8.14.1",
     "zod": "^3.24.2"
   },
   "devDependencies": {

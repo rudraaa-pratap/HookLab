@@ -1,7 +1,6 @@
 import { desc } from 'drizzle-orm';
 import {
   boolean,
-  customType,
   index,
   inet,
   integer,
@@ -12,12 +11,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { projects } from './core.js';
-
-const bytea = customType<{ data: Buffer; driverData: Buffer }>({
-  dataType() {
-    return 'bytea';
-  },
-});
+import { bytea } from './custom-types.js';
 
 export type StoredQuery = Record<string, string | string[]>;
 export type StoredHeaders = Record<string, string | string[]>;

@@ -1,12 +1,13 @@
 import type { IncomingHttpHeaders } from 'node:http';
 import { REDACTED_HEADER_KEYS } from '@hooklab/shared';
-import type { StoredHeaders } from '@hooklab/database';
+
+export type DeliveryHeaders = Record<string, string | string[]>;
 
 const REDACTED_KEY_SET: ReadonlySet<string> = new Set(REDACTED_HEADER_KEYS);
 
 /** Normalize HTTP header names to lowercase while preserving string and multi-value array values. */
-export function normalizeHeaders(rawHeaders: IncomingHttpHeaders): StoredHeaders {
-  const normalized: StoredHeaders = {};
+export function normalizeHeaders(rawHeaders: IncomingHttpHeaders): DeliveryHeaders {
+  const normalized: DeliveryHeaders = {};
 
   for (const [key, value] of Object.entries(rawHeaders)) {
     if (value === undefined) {
@@ -20,12 +21,12 @@ export function normalizeHeaders(rawHeaders: IncomingHttpHeaders): StoredHeaders
 }
 
 /** Identify which normalized headers match the sensitive-header redaction policy. */
-export function findRedactedHeaderKeys(normalizedHeaders: StoredHeaders): string[] {
+export function findRedactedHeaderKeys(normalizedHeaders: DeliveryHeaders): string[] {
   return Object.keys(normalizedHeaders).filter((key) => REDACTED_KEY_SET.has(key));
 }
 
 /** Return the first string value for a normalized lowercase header name. */
-export function getHeaderFirstValue(headers: StoredHeaders, name: string): string | null {
+export function getHeaderFirstValue(headers: DeliveryHeaders, name: string): string | null {
   const value = headers[name.toLowerCase()];
   if (typeof value === 'string') {
     return value;
@@ -38,15 +39,15 @@ export function getHeaderFirstValue(headers: StoredHeaders, name: string): strin
 
 /** Mask sensitive header values in-place copy while preserving single vs multi-value shape. */
 export function maskSensitiveHeaders(
-  headers: StoredHeaders,
+  headers: DeliveryHeaders,
   redactedKeys: readonly string[] = [],
-): StoredHeaders {
+): DeliveryHeaders {
   const redactSet = new Set(REDACTED_KEY_SET);
   for (const key of redactedKeys) {
     redactSet.add(key.toLowerCase());
   }
 
-  const masked: StoredHeaders = {};
+  const masked: DeliveryHeaders = {};
   for (const [key, value] of Object.entries(headers)) {
     if (redactSet.has(key.toLowerCase())) {
       masked[key] = Array.isArray(value) ? value.map(() => '[REDACTED]') : '[REDACTED]';

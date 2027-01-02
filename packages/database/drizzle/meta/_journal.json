@@ -22,6 +22,13 @@
       "when": 1798735289333,
       "tag": "0002_huge_the_order",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798901704641,
+      "tag": "0003_long_ultimatum",
+      "breakpoints": true
     }
   ]
 }

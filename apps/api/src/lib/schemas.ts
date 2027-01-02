@@ -1,4 +1,5 @@
 import type { DeliveryAttempt, StoredHeaders, StoredQuery } from '@hooklab/database';
+import { maskSensitiveHeaders } from '@hooklab/delivery';
 import {
   ALLOWED_INGEST_METHODS,
   ALLOWED_REPLAY_METHODS,
@@ -7,7 +8,6 @@ import {
   REPLAY_ERROR_CATEGORIES,
 } from '@hooklab/shared';
 import { z } from 'zod';
-import { maskSensitiveHeaders } from './headers.js';
 
 export const apiErrorSchema = z.object({
   ok: z.literal(false),

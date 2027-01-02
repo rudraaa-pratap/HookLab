@@ -14,6 +14,16 @@ export const DELIVERY_ATTEMPT_STATUSES = ['pending', 'succeeded', 'failed'] as c
 
 export type DeliveryAttemptStatus = (typeof DELIVERY_ATTEMPT_STATUSES)[number];
 
+export const DELIVERY_JOB_STATES = [
+  'queued',
+  'processing',
+  'retry_wait',
+  'succeeded',
+  'dead_letter',
+] as const;
+
+export type DeliveryJobState = (typeof DELIVERY_JOB_STATES)[number];
+
 export const REPLAY_ERROR_CATEGORIES = [
   'ssrf_blocked',
   'timeout',
@@ -23,6 +33,33 @@ export const REPLAY_ERROR_CATEGORIES = [
 ] as const;
 
 export type ReplayErrorCategory = (typeof REPLAY_ERROR_CATEGORIES)[number];
+
+export interface RetryPolicy {
+  maxAttempts: number;
+  initialDelayMs: number;
+  backoffMultiplier: number;
+  maxDelayMs: number;
+  retryOnStatuses: number[];
+}
+
+export const DELIVERY_QUEUE_NAME = 'webhook-deliveries';
+
+export const DEFAULT_RETRY_POLICY: RetryPolicy = {
+  maxAttempts: 5,
+  initialDelayMs: 5_000,
+  backoffMultiplier: 2,
+  maxDelayMs: 300_000,
+  retryOnStatuses: [408, 429, 500, 502, 503, 504],
+};
+
+export const MIN_RETRY_POLICY_ATTEMPTS = 1;
+export const MAX_RETRY_POLICY_ATTEMPTS = 20;
+export const MIN_RETRY_INITIAL_DELAY_MS = 500;
+export const MAX_RETRY_INITIAL_DELAY_MS = 300_000;
+export const MAX_RETRY_BACKOFF_MULTIPLIER = 10;
+export const MAX_RETRY_DELAY_MS = 3_600_000;
+export const DEFAULT_WORKER_CONCURRENCY = 5;
+export const MAX_WORKER_CONCURRENCY = 100;
 
 export const DEFAULT_EVENT_BODY_MAX_BYTES = 1_048_576; // 1 MiB
 export const BODY_PREVIEW_MAX_BYTES = 4_096; // 4 KiB

@@ -1,4 +1,3 @@
-import type { StoredHeaders } from '@hooklab/database';
 import {
   DEFAULT_REPLAY_TIMEOUT_MS,
   HOP_BY_HOP_HEADERS,
@@ -9,7 +8,7 @@ import {
   RESPONSE_PREVIEW_MAX_BYTES,
 } from '@hooklab/shared';
 import { request } from 'undici';
-import { maskSensitiveHeaders } from '../lib/headers.js';
+import { type DeliveryHeaders, maskSensitiveHeaders } from './headers.js';
 import {
   createPinnedDispatcher,
   type DnsLookupAllFn,
@@ -23,28 +22,35 @@ export interface ReplayRequestInput {
   eventId: string;
   destinationUrl: string;
   method: ReplayMethod;
-  headers?: StoredHeaders;
+  headers?: DeliveryHeaders;
   body?: Buffer | string | null;
   timeoutMs?: number;
   policyMode: ReplayPolicyMode;
   allowlistHosts?: readonly string[];
   lookup?: DnsLookupAllFn;
   maxResponsePreviewBytes?: number;
+  deliveryJobId?: string;
+  attemptNumber?: number;
 }
 
 export interface ReplayExecutionResult {
   destinationUrlRedacted: string;
   requestMethod: ReplayMethod;
-  requestHeaders: StoredHeaders;
+  requestHeaders: DeliveryHeaders;
   requestBodySize: number;
   status: 'succeeded' | 'failed';
   httpStatus: number | null;
-  responseHeaders: StoredHeaders | null;
+  responseHeaders: DeliveryHeaders | null;
   responseBodyPreview: string | null;
   responseTruncated: boolean;
   durationMs: number;
   errorCategory: ReplayErrorCategory | null;
   errorMessage: string | null;
+}
+
+export interface SanitizeReplayHeaderOptions {
+  deliveryJobId?: string;
+  attemptNumber?: number;
 }
 
 class ReplayTimeoutError extends Error {
@@ -92,7 +98,7 @@ function clampTimeoutMs(timeoutMs?: number): number {
   return Math.min(Math.max(Math.trunc(timeoutMs), 100), MAX_REPLAY_TIMEOUT_MS);
 }
 
-function collectConnectionNominatedHeaders(headers: StoredHeaders): Set<string> {
+function collectConnectionNominatedHeaders(headers: DeliveryHeaders): Set<string> {
   const nominated = new Set<string>();
   for (const [key, value] of Object.entries(headers)) {
     if (key.toLowerCase() !== 'connection') {
@@ -115,15 +121,16 @@ function collectConnectionNominatedHeaders(headers: StoredHeaders): Set<string> 
  * Normalize and sanitize outgoing replay headers:
  * - Lowercase keys and strip control characters
  * - Strip hop-by-hop and Connection-nominated transport headers
- * - Inject `x-hooklab-replay` and `x-hooklab-event-id`
+ * - Inject `x-hooklab-replay` and `x-hooklab-event-id` (and optional delivery job/attempt metadata)
  */
 export function sanitizeReplayRequestHeaders(
-  rawHeaders: StoredHeaders | undefined,
+  rawHeaders: DeliveryHeaders | undefined,
   eventId: string,
-): StoredHeaders {
+  options: SanitizeReplayHeaderOptions = {},
+): DeliveryHeaders {
   const source = rawHeaders ?? {};
   const connectionNominated = collectConnectionNominatedHeaders(source);
-  const sanitized: StoredHeaders = {};
+  const sanitized: DeliveryHeaders = {};
 
   for (const [rawKey, rawValue] of Object.entries(source)) {
     const key = rawKey.trim().toLowerCase().replace(CONTROL_CHAR_REGEX, '');
@@ -133,7 +140,12 @@ export function sanitizeReplayRequestHeaders(
     if (HOP_BY_HOP_SET.has(key) || connectionNominated.has(key)) {
       continue;
     }
-    if (key === 'x-hooklab-replay' || key === 'x-hooklab-event-id') {
+    if (
+      key === 'x-hooklab-replay' ||
+      key === 'x-hooklab-event-id' ||
+      key === 'x-hooklab-delivery-id' ||
+      key === 'x-hooklab-attempt'
+    ) {
       continue;
     }
 
@@ -149,6 +161,12 @@ export function sanitizeReplayRequestHeaders(
 
   sanitized['x-hooklab-replay'] = 'true';
   sanitized['x-hooklab-event-id'] = eventId;
+  if (options.deliveryJobId) {
+    sanitized['x-hooklab-delivery-id'] = options.deliveryJobId;
+  }
+  if (options.attemptNumber !== undefined) {
+    sanitized['x-hooklab-attempt'] = String(options.attemptNumber);
+  }
 
   return sanitized;
 }
@@ -159,8 +177,8 @@ export function sanitizeReplayRequestHeaders(
  */
 export function filterResponseHeaders(
   rawHeaders: Record<string, string | string[] | undefined>,
-): StoredHeaders {
-  const normalized: StoredHeaders = {};
+): DeliveryHeaders {
+  const normalized: DeliveryHeaders = {};
 
   for (const [rawKey, rawValue] of Object.entries(rawHeaders)) {
     if (rawValue === undefined) {
@@ -292,7 +310,10 @@ export async function executeReplayRequest(
     1,
     input.maxResponsePreviewBytes ?? RESPONSE_PREVIEW_MAX_BYTES,
   );
-  const requestHeaders = sanitizeReplayRequestHeaders(input.headers, input.eventId);
+  const requestHeaders = sanitizeReplayRequestHeaders(input.headers, input.eventId, {
+    deliveryJobId: input.deliveryJobId,
+    attemptNumber: input.attemptNumber,
+  });
   const bodyBuffer = toRequestBodyBuffer(input.method, input.body);
   const requestBodySize = bodyBuffer ? bodyBuffer.byteLength : 0;
 

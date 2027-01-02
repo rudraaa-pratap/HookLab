@@ -25,6 +25,7 @@
     "db:seed": "tsx src/seed.ts"
   },
   "dependencies": {
+    "@hooklab/shared": "workspace:*",
     "drizzle-orm": "^0.41.0",
     "pg": "^8.14.1"
   },

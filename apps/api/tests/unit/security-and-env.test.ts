@@ -1,5 +1,5 @@
 import type { DatabaseClient } from '@hooklab/database';
-import { type ApiEnv, parseApiEnv } from '@hooklab/shared';
+import { type ApiEnv, parseApiEnv, parseWorkerEnv } from '@hooklab/shared';
 import { describe, expect, it } from 'vitest';
 import {
   buildApp,
@@ -100,6 +100,35 @@ describe('Environment validation & API security hardening', () => {
     expect(validProd.CAPTURE_SOURCE_IP).toBe(false);
     expect(validProd.RETENTION_INTERVAL_MS).toBe(120_000);
     expect(validProd.RETENTION_BATCH_SIZE).toBe(500);
+  });
+
+  it('handles optional REDIS_URL on API env and validates worker env schema', () => {
+    const apiWithoutRedis = parseApiEnv(createBaseRawEnv({ REDIS_URL: '' }));
+    expect(apiWithoutRedis.REDIS_URL).toBeUndefined();
+
+    const apiWithRedis = parseApiEnv(
+      createBaseRawEnv({ REDIS_URL: 'rediss://default:pass@redis.example.com:6380' }),
+    );
+    expect(apiWithRedis.REDIS_URL).toBe('rediss://default:pass@redis.example.com:6380');
+
+    expect(() => parseApiEnv(createBaseRawEnv({ REDIS_URL: 'http://not-redis:6379' }))).toThrow(
+      /REDIS_URL must use the redis:\/\/ or rediss:\/\/ scheme/,
+    );
+
+    expect(() =>
+      parseWorkerEnv({
+        NODE_ENV: 'development',
+        DATABASE_URL: 'postgresql://hooklab:hooklab@localhost:5432/hooklab',
+      }),
+    ).toThrow(/REDIS_URL/);
+
+    const validWorker = parseWorkerEnv({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://hooklab:hooklab@localhost:5432/hooklab',
+      REDIS_URL: 'redis://redis:6379',
+    });
+    expect(validWorker.WORKER_CONCURRENCY).toBe(5);
+    expect(validWorker.REPLAY_POLICY_MODE).toBe('strict');
   });
 
   it('redacts ingest tokens in logged URLs and configures sensitive Pino redaction paths', () => {

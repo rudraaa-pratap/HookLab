@@ -38,6 +38,9 @@ importers:
       '@hooklab/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@hooklab/delivery':
+        specifier: workspace:*
+        version: link:../../packages/delivery
       '@hooklab/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -47,12 +50,6 @@ importers:
       fastify-type-provider-zod:
         specifier: ^4.0.2
         version: 4.0.2(fastify@5.12.10)(zod@3.25.76)
-      ipaddr.js:
-        specifier: ^2.5.0
-        version: 2.5.0
-      undici:
-        specifier: ^8.14.1
-        version: 8.14.1
       zod:
         specifier: ^3.24.2
         version: 3.25.76
@@ -163,6 +160,9 @@ importers:
 
   packages/database:
     dependencies:
+      '@hooklab/shared':
+        specifier: workspace:*
+        version: link:../shared
       drizzle-orm:
         specifier: ^0.41.0
         version: 0.41.0(@types/pg@8.23.1)(gel@2.2.1)(pg@8.23.1)
@@ -185,6 +185,28 @@ importers:
       tsx:
         specifier: ^4.19.3
         version: 4.23.16
+
+  packages/delivery:
+    dependencies:
+      '@hooklab/shared':
+        specifier: workspace:*
+        version: link:../shared
+      ipaddr.js:
+        specifier: ^2.5.0
+        version: 2.5.0
+      undici:
+        specifier: ^8.14.1
+        version: 8.14.1
+    devDependencies:
+      '@hooklab/config':
+        specifier: workspace:*
+        version: link:../config
+      '@types/node':
+        specifier: ^22.14.0
+        version: 22.20.8
+      vitest:
+        specifier: ^3.1.1
+        version: 3.2.7(@types/node@22.20.8)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.16)(yaml@2.9.1)
 
   packages/shared:
     dependencies:

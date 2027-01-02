@@ -348,6 +348,13 @@ Before writing code, these design decisions resolve contradictions and subtle en
 #### Phase 5 Verification Gate
 - Reliability tests: Kill `worker` mid-processing and restart -> job recovers without duplicate permanent corruption; destination returning `503` twice then `200` succeeds on attempt 3 with backoff; exhausted job lands in `dead_letter` and succeeds on manual retry.
 
+#### Phase 5 Part-Wise Execution Status
+- [x] **Part 5.1 — Shared Delivery Package (`@hooklab/delivery`), Shared Constants/Env & Database Schema/Migration:** Extracted Fastify-independent SSRF guard, DNS-pinned outbound `undici` client (64 KB response cap), and header helpers into `packages/delivery`; updated `@hooklab/shared` (`DELIVERY_JOB_STATES`, `RetryPolicy`, `DELIVERY_QUEUE_NAME`, optional `REDIS_URL` on `apiEnvSchema`, `workerEnvSchema`); added `destinations`, `delivery_jobs` (with `enqueued_at` recovery tracking & `(project_id, idempotency_key)` uniqueness), and `delivery_attempts` (`job_id`, `destination_id`, `attempt_number`, unique `(job_id, attempt_number)`) via migration `0003_long_ultimatum.sql`; wired `apps/api` and `docker/api.Dockerfile` to `@hooklab/delivery`.
+- [ ] **Part 5.2 — Saved Destinations API, Queue Producer, Async Delivery & `delivery_jobs` Recovery (`apps/api`)**
+- [ ] **Part 5.3 — BullMQ Worker (`apps/worker`), Exponential Backoff+Jitter & Crash Recovery**
+- [ ] **Part 5.4 — Frontend Destinations, Activity Queue UI & Replay Integration (`apps/web`)**
+- [ ] **Part 5.5 — Docker Compose, CI Pipeline, E2E Reliability Tests & Documentation**
+
 ---
 
 ### Phase 6 — Developer Power Features (Release 3)
